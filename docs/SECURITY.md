@@ -1,0 +1,2 @@
+# Security
+Private repository is not a secret store. Audit tracked and untracked files, history, logs, fixtures and generated artifacts before upload. Keep credentials in OS secure storage; redact diagnostics. Treat external content as untrusted. Enforce workspace permissions, path/junction boundaries, process ownership and explicit destructive-action approval. No unauthorized publishing, driver changes or external uploads. Verify remote authentication, dependency integrity, update rollback and extension isolation.
