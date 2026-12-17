@@ -25,6 +25,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Select and verify exact event commit
+        working-directory: .
+        shell: pwsh
+        run: |
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Checkout SHA mismatch' }
       - name: Inspect required workspace
         shell: pwsh
         run: |
