@@ -1,0 +1,50 @@
+import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+
+export component App inherits Window {
+    title: "MiniMax Studio Next — native Rust/Slint";
+    width: 920px;
+    height: 640px;
+
+    in property <string> sessions: "No sessions loaded.";
+    in property <string> workers: "No workers loaded.";
+
+    callback run-requested();
+    callback refresh-requested();
+
+    VerticalBox {
+        padding: 16px;
+        spacing: 12px;
+
+        Text {
+            text: "MiniMax Studio Next";
+            font-size: 22px;
+        }
+        Text {
+            text: "Native Rust core + Slint. Python/JS are references until parity, not runtime dependencies.";
+            color: gray;
+        }
+
+        Text {
+            text: root.sessions;
+        }
+        Text {
+            text: root.workers;
+        }
+
+        HorizontalBox {
+            spacing: 8px;
+            Button {
+                text: "Run native smoke";
+                clicked => {
+                    root.run-requested();
+                }
+            }
+            Button {
+                text: "Refresh";
+                clicked => {
+                    root.refresh-requested();
+                }
+            }
+        }
+    }
+}
