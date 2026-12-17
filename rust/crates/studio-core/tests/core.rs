@@ -1016,6 +1016,17 @@ fn running_worker_output_is_visible_before_it_finishes() {
     assert!(worker.stdout.contains("line1"));
 }
 
+/// cmd arguments that print `tick0` .. `tick{n-1}` about one second apart.
+fn ticks(n: u32) -> Vec<String> {
+    vec![
+        "/C".into(),
+        format!(
+            "for /L %i in (0,1,{}) do @(echo tick%i& ping -n 2 127.0.0.1 >nul)",
+            n - 1
+        ),
+    ]
+}
+
 /// Submit `spec`, wait until it runs, pause it for `pause_for`, resume it,
 /// wait for it to finish, and return the finished worker.
 fn run_with_pause(
@@ -1068,56 +1079,38 @@ fn run_with_pause(
 
 #[test]
 fn time_spent_paused_does_not_count_toward_the_wall_clock_budget() {
-    // About 2 s of real work under a 3.5 s budget, paused for 4 s.
+    // About 4 s of real work under a 7 s budget, paused for 8 s. cmd starts
+    // in milliseconds, so start-up time on a slow runner does not eat the
+    // budget.
     let worker = run_with_pause(
         "pause-budget",
         |turn| {
-            let mut spec = WorkerSpec::new(
-                turn,
-                "short",
-                "powershell.exe",
-                vec![
-                    "-NoProfile".into(),
-                    "-NonInteractive".into(),
-                    "-Command".into(),
-                    "for ($i=0; $i -lt 4; $i++) { Write-Output tick$i; Start-Sleep -Milliseconds 500 }".into(),
-                ],
-            );
-            spec.timeout_ms = 3_500;
+            let mut spec = WorkerSpec::new(turn, "short", "cmd", ticks(4));
+            spec.timeout_ms = 7_000;
             spec
         },
-        Duration::from_secs(4),
+        Duration::from_secs(8),
     );
     assert_eq!(worker.status, "succeeded", "{:?}", worker.last_error);
     assert!(!worker.timed_out);
-    assert!(worker.stdout.contains("tick3"));
+    assert!(worker.stdout.contains("tick3"), "{:?}", worker.stdout);
 }
 
 #[test]
 fn a_long_pause_is_not_mistaken_for_an_idle_worker() {
-    // Prints every 500 ms (never idle while running) with a 1.5 s idle
-    // limit, then is paused for 3 s.
+    // Prints about once a second (never idle while running) with a 3 s idle
+    // limit, then is paused for 5 s.
     let worker = run_with_pause(
         "pause-idle",
         |turn| {
-            let mut spec = WorkerSpec::new(
-                turn,
-                "chatty",
-                "powershell.exe",
-                vec![
-                    "-NoProfile".into(),
-                    "-NonInteractive".into(),
-                    "-Command".into(),
-                    "for ($i=0; $i -lt 6; $i++) { Write-Output tick$i; Start-Sleep -Milliseconds 500 }".into(),
-                ],
-            );
-            spec.idle_timeout_ms = 1_500;
-            spec.timeout_ms = 20_000;
+            let mut spec = WorkerSpec::new(turn, "chatty", "cmd", ticks(6));
+            spec.idle_timeout_ms = 3_000;
+            spec.timeout_ms = 30_000;
             spec
         },
-        Duration::from_secs(3),
+        Duration::from_secs(5),
     );
     assert_eq!(worker.status, "succeeded", "{:?}", worker.last_error);
     assert!(!worker.idle_timeout);
-    assert!(worker.stdout.contains("tick5"));
+    assert!(worker.stdout.contains("tick5"), "{:?}", worker.stdout);
 }
