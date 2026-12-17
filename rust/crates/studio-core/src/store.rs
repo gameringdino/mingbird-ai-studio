@@ -282,7 +282,21 @@ fn process_creation_time() -> u64 {
     }
 }
 
-fn process_matches(pid: u32, started: u64) -> bool {
+/// Creation time of a live process, in the same units `process_matches`
+/// compares against. `None` when the process does not exist or cannot be
+/// queried.
+pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        process_identity::process_creation(pid)
+    }
+    #[cfg(unix)]
+    {
+        stat_starttime(&process_file(pid))
+    }
+}
+
+pub(crate) fn process_matches(pid: u32, started: u64) -> bool {
     #[cfg(windows)]
     {
         process_identity::process_creation(pid) == Some(started)

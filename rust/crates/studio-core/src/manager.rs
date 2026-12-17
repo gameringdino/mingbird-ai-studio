@@ -204,6 +204,7 @@ impl Manager {
             worker.idle_timeout = result.idle_timeout;
             worker.canceled = result.canceled;
             worker.pid = Some(result.pid);
+            worker.pid_started = result.pid_started;
             worker.stdout_truncated = result.stdout_truncated;
             worker.stderr_truncated = result.stderr_truncated;
             worker.repetition_detected = result.repetition_detected;
@@ -212,6 +213,7 @@ impl Manager {
             let receipt = crate::model::ExecutionReceipt {
                 attempt: worker.attempt,
                 pid: worker.pid,
+                pid_started: worker.pid_started,
                 started_at: worker.started_at.unwrap_or(worker.created_at),
                 ended_at: worker.ended_at.unwrap_or(crate::model::now()),
                 exit_code: result.exit_code,
@@ -246,6 +248,7 @@ impl Manager {
             }
             thread::sleep(Duration::from_millis(1));
         }
+        let assigned_started = assigned_pid.and_then(crate::store::process_start_time);
         if let Some(w) = self
             .store
             .data_mut()
@@ -256,6 +259,7 @@ impl Manager {
             w.status = "running".into();
             w.started_at = Some(started_at);
             w.pid = assigned_pid;
+            w.pid_started = assigned_started;
         }
         self.queue.retain(|x| x != &id);
         let _ = handle;
@@ -449,6 +453,7 @@ impl Manager {
             w.stdout.clear();
             w.stderr.clear();
             w.pid = None;
+            w.pid_started = None;
             w.last_error = None;
             w.started_at = None;
             w.ended_at = None;
@@ -481,15 +486,31 @@ impl Manager {
             if !active_statuses.contains(&worker.status.as_str()) {
                 continue;
             }
-            if let Some(pid) = worker.pid {
-                let _ = crate::execution::terminate_tree(pid);
-            }
+            // Only terminate the recorded process when the live process with
+            // that PID is provably the same one (same creation time). A PID
+            // left by a crashed run may since have been reused by an
+            // unrelated process, and killing its tree would be destructive.
+            let termination = match (worker.pid, worker.pid_started) {
+                (Some(pid), Some(started)) if crate::store::process_matches(pid, started) => {
+                    match crate::execution::terminate_tree(pid) {
+                        Ok(()) => "recorded process tree terminated".to_string(),
+                        Err(e) => format!("could not terminate recorded process tree: {e}"),
+                    }
+                }
+                (Some(_), Some(_)) => "recorded process has already exited".to_string(),
+                (Some(_), None) => {
+                    "recorded process left running: its identity was not recorded, so the PID may belong to an unrelated process".to_string()
+                }
+                (None, _) => "no process was recorded".to_string(),
+            };
             let attempt = worker.attempt;
             let pid = worker.pid;
+            let pid_started = worker.pid_started;
             let created = worker.created_at;
             let started = worker.started_at.unwrap_or(created);
-            let error = "interrupted during application recovery; outcome uncertain; not replayed"
-                .to_string();
+            let error = format!(
+                "interrupted during application recovery; outcome uncertain; not replayed; {termination}"
+            );
             worker.status = "interrupted".into();
             worker.canceled = true;
             worker.ended_at = Some(crate::model::now());
@@ -497,6 +518,7 @@ impl Manager {
             worker.attempts.push(crate::model::ExecutionReceipt {
                 attempt,
                 pid,
+                pid_started,
                 started_at: started,
                 ended_at: worker.ended_at.unwrap_or(created),
                 exit_code: None,

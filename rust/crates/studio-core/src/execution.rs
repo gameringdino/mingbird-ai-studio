@@ -89,6 +89,9 @@ pub struct ExecutionResult {
     pub repetition_detail: String,
     pub error: Option<String>,
     pub pid: u32,
+    /// Creation time of `pid`, captured while this process still held the
+    /// child's handle. `None` when it could not be read.
+    pub pid_started: Option<u64>,
     pub terminated_tree: Vec<u32>,
 }
 
@@ -406,6 +409,7 @@ fn make_result(
         repetition_detail: repetition.unwrap_or_default(),
         error,
         pid,
+        pid_started: None,
         terminated_tree: tree,
     }
 }
@@ -424,9 +428,20 @@ fn finish(
     repetition_threshold: usize,
     error: Option<String>,
     tree: Vec<u32>,
+    pid_started: Option<u64>,
+    drained: bool,
 ) -> ExecutionResult {
     let repetition = detect_repetition(&stdout, &stderr, repetition_threshold);
-    make_result(
+    let error = if drained {
+        error
+    } else {
+        let note = "output may be incomplete: a descendant process still held the output pipe";
+        Some(match error {
+            Some(error) => format!("{error}; {note}"),
+            None => note.to_string(),
+        })
+    };
+    let mut result = make_result(
         pid,
         exit_code,
         stdout,
@@ -439,8 +454,31 @@ fn finish(
         repetition,
         error,
         tree,
-    )
+    );
+    result.pid_started = pid_started;
+    result
 }
+
+/// Wait for both output readers to reach end-of-stream. The readers stay
+/// detached so a descendant that keeps the pipe open cannot block forever,
+/// but a normal exit must not lose output that is still in the pipe.
+fn wait_readers(readers: &[thread::JoinHandle<()>], limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    loop {
+        if readers.iter().all(|r| r.is_finished()) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// How long to wait for the readers after the process exited by itself.
+const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(2);
+/// How long to wait for the readers after the process tree was terminated.
+const DRAIN_AFTER_KILL: Duration = Duration::from_millis(500);
 
 fn prepare_command(spec: &CommandSpec) -> Result<Command, String> {
     let mut cmd = Command::new(&spec.program);
@@ -522,6 +560,9 @@ pub fn run_with_control(
         }
     };
     let pid = child.id();
+    // Read while `child` still owns a handle to the process, so the PID
+    // cannot have been reused yet.
+    let pid_started = crate::store::process_start_time(pid);
     *pid_slot.lock().unwrap() = Some(pid);
     if let Some(input_rx) = input {
         let stdin = child.stdin.take().expect("stdin");
@@ -554,9 +595,11 @@ pub fn run_with_control(
     let out_sink = output.clone();
     let err_sink = output.clone();
     // Reader threads are intentionally detached: after a tree kill, an orphan
-    // holding the pipe must not be able to block termination or result 수거.
-    let _out_thread = thread::spawn(move || read_bounded(out, cap, out_progress, out_sink, true));
-    let _err_thread = thread::spawn(move || read_bounded(err, cap, err_progress, err_sink, false));
+    // holding the pipe must not be able to block termination or result collection.
+    let readers = [
+        thread::spawn(move || read_bounded(out, cap, out_progress, out_sink, true)),
+        thread::spawn(move || read_bounded(err, cap, err_progress, err_sink, false)),
+    ];
 
     let start = Instant::now();
     let idle_timeout = Duration::from_millis(spec.idle_timeout_ms);
@@ -567,7 +610,7 @@ pub fn run_with_control(
     let status = loop {
         if cancel.load(Ordering::SeqCst) {
             stop_tree(&slot, pid, &mut tree);
-            thread::sleep(Duration::from_millis(50));
+            let drained = wait_readers(&readers, DRAIN_AFTER_KILL);
             let (stdout, stdout_truncated, stderr, stderr_truncated) = output.take();
             return finish(
                 pid,
@@ -582,6 +625,8 @@ pub fn run_with_control(
                 spec.repetition_threshold,
                 Some("canceled by worker control".into()),
                 tree,
+                pid_started,
+                drained,
             );
         }
 
@@ -621,7 +666,7 @@ pub fn run_with_control(
         match action {
             Some("timeout") => {
                 stop_tree(&slot, pid, &mut tree);
-                thread::sleep(Duration::from_millis(50));
+                let drained = wait_readers(&readers, DRAIN_AFTER_KILL);
                 let (stdout, stdout_truncated, stderr, stderr_truncated) = output.take();
                 return finish(
                     pid,
@@ -638,11 +683,13 @@ pub fn run_with_control(
                         "execution exceeded the {timeout:?} budget; process tree terminated"
                     )),
                     tree,
+                    pid_started,
+                    drained,
                 );
             }
             Some("idle") => {
                 stop_tree(&slot, pid, &mut tree);
-                thread::sleep(Duration::from_millis(50));
+                let drained = wait_readers(&readers, DRAIN_AFTER_KILL);
                 let (stdout, stdout_truncated, stderr, stderr_truncated) = output.take();
                 return finish(
                     pid,
@@ -659,11 +706,13 @@ pub fn run_with_control(
                         "no output for {idle_timeout:?}; process tree terminated"
                     )),
                     tree,
+                    pid_started,
+                    drained,
                 );
             }
             Some("error") => {
                 stop_tree(&slot, pid, &mut tree);
-                thread::sleep(Duration::from_millis(50));
+                let drained = wait_readers(&readers, DRAIN_AFTER_KILL);
                 let (stdout, stdout_truncated, stderr, stderr_truncated) = output.take();
                 return finish(
                     pid,
@@ -678,13 +727,15 @@ pub fn run_with_control(
                     spec.repetition_threshold,
                     wait_error,
                     tree,
+                    pid_started,
+                    drained,
                 );
             }
             _ => thread::sleep(Duration::from_millis(25)),
         }
     };
 
-    thread::sleep(Duration::from_millis(25));
+    let drained = wait_readers(&readers, DRAIN_AFTER_EXIT);
     let (stdout, stdout_truncated, stderr, stderr_truncated) = output.take();
     finish(
         pid,
@@ -699,6 +750,8 @@ pub fn run_with_control(
         spec.repetition_threshold,
         None,
         tree,
+        pid_started,
+        drained,
     )
 }
 

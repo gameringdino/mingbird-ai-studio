@@ -785,3 +785,155 @@ fn pause_suspends_execution_and_resume_continues() {
         "work must continue after resume"
     );
 }
+
+/// Submit a long worker, wait for its recorded pid, then drop the Core
+/// (simulating a crash: the child keeps running) and return the store path,
+/// the worker id and the recorded pid.
+fn orphan_a_running_worker(name: &str) -> (std::path::PathBuf, String, u32) {
+    let path = temp_store(name);
+    let mut core = Core::open(&path).unwrap();
+    let session = core
+        .create_session("orphan", temp_store("workspace").display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, "orphan").unwrap();
+    let spec = WorkerSpec::new(
+        &turn.id,
+        "long",
+        "cmd",
+        vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
+    );
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    let mut pid = None;
+    for _ in 0..100 {
+        let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+        if worker.pid.is_some() && worker.pid_started.is_some() {
+            pid = worker.pid;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid = pid.expect("running worker should record its pid and start time");
+    drop(core);
+    (path, id, pid)
+}
+
+fn rewrite_worker(path: &std::path::Path, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut disk: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let worker = disk["data"]["workers"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == id)
+        .unwrap();
+    edit(worker);
+    std::fs::write(path, serde_json::to_string_pretty(&disk).unwrap()).unwrap();
+}
+
+fn last_receipt_error(core: &Core, id: &str) -> String {
+    core.workers()
+        .into_iter()
+        .find(|w| w.id == id)
+        .and_then(|w| w.attempts.last().and_then(|r| r.error.clone()))
+        .unwrap_or_default()
+}
+
+#[test]
+fn recovery_does_not_kill_a_process_that_reused_the_recorded_pid() {
+    let (path, id, real_pid) = orphan_a_running_worker("pid-reuse");
+    // An unrelated process now sits at the recorded PID: same number, but a
+    // different creation time than the one recorded.
+    let mut unrelated = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let unrelated_pid = unrelated.id();
+    rewrite_worker(&path, &id, |w| {
+        w["pid"] = serde_json::json!(unrelated_pid);
+        w["pid_started"] = serde_json::json!(1u64);
+    });
+
+    let core = Core::open(&path).unwrap();
+    let still_running = unrelated.try_wait().unwrap().is_none();
+    let error = last_receipt_error(&core, &id);
+    let _ = unrelated.kill();
+    let _ = unrelated.wait();
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &real_pid.to_string(), "/T", "/F"])
+        .status();
+
+    assert!(
+        still_running,
+        "recovery must not terminate an unrelated process"
+    );
+    assert_eq!(core.last_recovery.interrupted_workers, 1);
+    assert!(error.contains("already exited"), "{error}");
+}
+
+#[test]
+fn recovery_leaves_a_pid_without_recorded_identity_running() {
+    let (path, id, real_pid) = orphan_a_running_worker("pid-unknown");
+    let mut unrelated = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let unrelated_pid = unrelated.id();
+    // A record written before pid_started existed.
+    rewrite_worker(&path, &id, |w| {
+        w["pid"] = serde_json::json!(unrelated_pid);
+        w.as_object_mut().unwrap().remove("pid_started");
+    });
+
+    let core = Core::open(&path).unwrap();
+    let still_running = unrelated.try_wait().unwrap().is_none();
+    let error = last_receipt_error(&core, &id);
+    let _ = unrelated.kill();
+    let _ = unrelated.wait();
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &real_pid.to_string(), "/T", "/F"])
+        .status();
+
+    assert!(still_running, "an unverified PID must not be terminated");
+    assert!(error.contains("left running"), "{error}");
+}
+
+#[test]
+fn recovery_terminates_the_recorded_process_when_identity_matches() {
+    let (path, id, real_pid) = orphan_a_running_worker("pid-match");
+    let core = Core::open(&path).unwrap();
+    let error = last_receipt_error(&core, &id);
+    // Clean up in case recovery did not.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &real_pid.to_string(), "/T", "/F"])
+        .status();
+    assert!(
+        error.contains("recorded process tree terminated"),
+        "{error}"
+    );
+}
+
+#[test]
+fn large_output_written_just_before_exit_is_not_lost() {
+    let bytes = 3_000_000usize;
+    let spec = studio_core::execution::CommandSpec::new(
+        "powershell.exe",
+        vec![
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            format!("[Console]::Out.Write('x' * {bytes}); exit 0"),
+        ],
+    )
+    .timeout_ms(60_000);
+    let result = studio_core::execution::run(&spec);
+    assert_eq!(result.exit_code, Some(0));
+    assert!(!result.stdout_truncated);
+    assert_eq!(
+        result.stdout.len(),
+        bytes,
+        "output after exit must be drained"
+    );
+    assert!(result.error.is_none(), "{:?}", result.error);
+}

@@ -81,6 +81,10 @@ impl WorkerSpec {
 pub struct ExecutionReceipt {
     pub attempt: u32,
     pub pid: Option<u32>,
+    /// Creation time of `pid`, so a later reader can tell the recorded
+    /// process apart from an unrelated one that reused the PID.
+    #[serde(default)]
+    pub pid_started: Option<u64>,
     pub started_at: i64,
     pub ended_at: i64,
     pub exit_code: Option<i32>,
@@ -128,6 +132,10 @@ pub struct Worker {
     pub canceled: bool,
     #[serde(default)]
     pub pid: Option<u32>,
+    /// Creation time of `pid`. Recovery only terminates a recorded process
+    /// when the live process with that PID still has this creation time.
+    #[serde(default)]
+    pub pid_started: Option<u64>,
     #[serde(default)]
     pub attempts: Vec<ExecutionReceipt>,
     #[serde(default)]
@@ -171,6 +179,7 @@ impl Worker {
             timed_out: false,
             canceled: false,
             pid: None,
+            pid_started: None,
             attempts: Vec::new(),
             last_error: None,
             idle_timeout: false,
