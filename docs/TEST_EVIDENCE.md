@@ -33,6 +33,25 @@ For each test record phase/task, commit, environment, command, exit code, artifa
 - Commands used:
   - `cargo fmt --all`
   - `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` — exit 0
-  - `cargo test --offline --locked --workspace` — exit 0, 14 passed
-  - `studio-cli submit ... --follow` — exit 0 with five observed output lines
+  - `cargo test --offline --locked --workspace` — exit 0, 16 passed
+  - `studio-cli submit ... --follow` — exit 0 with five observed output lines (eventual capture only; see independent streaming finding below)
 - Evidence limits: this is still not a live Hermes Full Access side-by-side run, not a live UI acceptance, not provider/network fault injection, and not proof of interactive stdin injection. Pause is Windows-only; Unix pause remains unsupported. The lock is single-host/local-store only. The stale-lock test uses a synthetic dead PID/start time; it does not simulate a hard power loss during lock write. The shutdown test uses `cmd /C ping` as a long-running child.
+
+### Independent review findings (2026-12-17)
+
+ChatGPT's independent review identified two CLI acceptance failures that the 16/16 core tests do not cover. The CLI crates have zero automated tests, so these remain open:
+
+- **Incremental streaming failed.** An independent real-time check ran a PowerShell worker that printed `line0`, slept 2 seconds, printed `line1`, slept 2 seconds, and printed `line2`. At the 1-second mark all three lines were already present in the follow output, so delivery was not incremental. The earlier manual `line0`–`line4` check only proved that output was eventually captured; it did not prove real-time streaming.
+- **CLI exit-code propagation failed.** `studio-cli submit <store> <turn> fail cmd /C exit 3 --follow` exited `0` even though the worker exited `3`. The shared `follow_worker` path also returns success on a terminal failed/canceled/interrupted/stopped worker. Expected: nonzero exit status for a failed worker. The `follow` command uses the same helper and is expected to fail the same exit-code check.
+
+Commands used for the independent checks:
+
+```text
+studio-cli submit <store> <turn> fail cmd /C exit 3 --follow
+# actual exit 0; expected nonzero
+
+studio-cli submit <store> <turn> stream powershell -NoProfile -Command "Write-Output 'line0'; Start-Sleep -Seconds 2; Write-Output 'line1'; Start-Sleep -Seconds 2; Write-Output 'line2'" --follow
+# at 1s: line0, line1, line2 all present; expected incremental delivery
+```
+
+These findings are acceptance blockers for the CLI streaming/exit-code portion, not for the core execution engine. They do not mark P0 complete.

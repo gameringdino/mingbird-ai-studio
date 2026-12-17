@@ -40,3 +40,12 @@ This note records the native execution slice added for P0.6/P0.8. It is a workin
 - Symlink/junction path checks are implemented by `WorkspacePolicy` for authorized roots and working directories, but permission inheritance, write-path policy for arbitrary file tools, and Full Access parity are not implemented by this slice.
 - The lock is local per store path and assumes a single host. It does not replace a distributed lease or a cross-machine admission protocol.
 - Provider disconnects, network loss, and partial side effects outside the local process boundary are not injected here.
+
+## Independent review findings
+
+ChatGPT's independent review found two CLI acceptance gaps that are not covered by the core integration suite:
+
+- Incremental streaming is not proven: a PowerShell worker emitting `line0`, sleeping 2 seconds, emitting `line1`, sleeping 2 seconds, and emitting `line2` had all three lines present at the 1-second mark. The earlier manual `line0`–`line4` check established eventual output only, not real-time delivery.
+- CLI exit-code propagation is not implemented: `studio-cli submit <store> <turn> fail cmd /C exit 3 --follow` exited `0` for a worker that exited `3`. The shared `follow_worker` helper returns success for terminal failed/canceled/interrupted/stopped workers; `follow` shares that path.
+
+These are open CLI acceptance blockers. They do not indicate a failure of the core execution engine or its 16/16 tests.
