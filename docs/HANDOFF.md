@@ -1,2 +1,5 @@
 # Handoff
 Next: P0 merger inventory. Read AGENTS.md, ROADMAP.md, PROJECT_STATE.md and existing local project records. Coordinate with active Hermes workers. Do not import source until sensitive-data audit and upload authorization. Record findings, blockers, decisions and evidence.
+
+## Current handoff
+Authoritative docs/ROADMAP.md is Dino's full supplied roadmap; use P8 Android, P9 system acceptance, P10 native UI. Phase issues #1–#12; merger #13, composer #14, tools/parser #15. Work locally in C:\AI\Projects\Mingbird-AI-Studio-Merger, not the original working source. M0/P0 open. Read source-audit.json and docs/MERGER_AUDIT.md; verify test receipts and current source before further edits. Only staged Rust is intended native baseline; reference Python files are not shipped. Explicit authorization required before uploading audited private source. Never commit reference runtime data. Continue native P0 contract and permission parity with observed Hermes behavior; keep existing applications intact.
