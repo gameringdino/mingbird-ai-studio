@@ -11,3 +11,8 @@ For each test record phase/task, commit, environment, command, exit code, artifa
 - cargo check --offline --locked --workspace: exit 0, all three native crates including Slint. cargo fmt --all -- --check: exit 0.
 - Both committed workflow files parsed with PyYAML BaseLoader, permission and trigger schema keys present; full supplied roadmap fetched back identical with 12 phases. Hosted CI dispatch/run not established.
 - Strict Clippy initial failure: three redundant reference comparisons in manager.rs. Full workspace test not yet verified. Further acceptance outstanding.
+
+### Follow-up
+- Full workspace test `cargo test --offline --locked --workspace`: exit 0, all three native integration tests passed. CLI and UI compiled and their test binaries ran (zero tests in those crates). No live UI acceptance.
+- Strict Clippy: corrected redundant references, retested `cargo clippy --offline --locked --workspace --all-targets -- -D warnings`: exit 0. Formatting exit 0. Final full workspace retest exit 0 (3 passed / 0 failed). No original project modifications.
+- Hosted foundation CI initially failed during checkout (exact SHA ref fetch); ref/full-history retry revealed explicit SHA-1 client vs SHA-256 server object format mismatch. Local Git clone and historical commit lookup succeeded; CI checkout now sets GIT_DEFAULT_HASH=sha256, and verifies detached event commit exactly. Hosted retry outcome must still be verified independently. Rust CI cannot run until authenticated source import.
