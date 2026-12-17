@@ -1,0 +1,32 @@
+name: Repository foundation checks
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+    paths:
+      - "docs/**"
+      - "README.md"
+      - "AGENTS.md"
+      - ".gitignore"
+      - ".github/workflows/repository-checks.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check required documentation and phase IDs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in README.md AGENTS.md .gitignore docs/ROADMAP.md docs/ARCHITECTURE.md docs/PROJECT_STATE.md docs/TEST_EVIDENCE.md docs/HANDOFF.md docs/SECURITY.md; do
+            test -s "$file" || { echo "Missing or empty: $file"; exit 1; }
+          done
+          for phase in $(seq 0 11); do
+            grep -q "^## P${phase} — " docs/ROADMAP.md || { echo "Missing roadmap phase P${phase}"; exit 1; }
+          done
