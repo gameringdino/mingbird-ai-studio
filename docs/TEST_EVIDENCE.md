@@ -16,3 +16,12 @@ For each test record phase/task, commit, environment, command, exit code, artifa
 - Full workspace test `cargo test --offline --locked --workspace`: exit 0, all three native integration tests passed. CLI and UI compiled and their test binaries ran (zero tests in those crates). No live UI acceptance.
 - Strict Clippy: corrected redundant references, retested `cargo clippy --offline --locked --workspace --all-targets -- -D warnings`: exit 0. Formatting exit 0. Final full workspace retest exit 0 (3 passed / 0 failed). No original project modifications.
 - Hosted foundation CI initially failed during checkout (exact SHA ref fetch); ref/full-history retry revealed explicit SHA-1 client vs SHA-256 server object format mismatch. Local Git clone and historical commit lookup succeeded; CI checkout now sets GIT_DEFAULT_HASH=sha256, and verifies detached event commit exactly. Hosted retry outcome must still be verified independently. Rust CI cannot run until authenticated source import.
+
+### 2026-12-17 — P0 execution reliability slice (budgets, receipts, recovery)
+- Change: bounded per-stream output, idle/stall timeout, wall-clock timeout, repetition detection, process-tree inspection/termination, persistent per-attempt receipts, stale running-worker reconciliation on reopen, and explicit retry/resume clearing of stale output.
+- Automated: `cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` — exit 0; 8/8 `studio-core` integration tests passed (queue/dependency cap, stop/resume without duplicate execution, recovery without replay, bounded output, idle timeout, repetition, externally killed worker, stale worker reconciliation). CLI and UI compiled; their crates have 0 tests.
+- Commands used:
+  - `cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace`
+  - `cargo check --offline --locked --manifest-path rust/Cargo.toml --workspace`
+- Evidence limits: Windows/Linux execution and process-tree kill paths are covered by native tests where the platform supports them; this is not a live Hermes Full Access side-by-side run, not a live UI acceptance, and not proof of provider/network failure behavior. The `stale` test simulates app restart by killing the child and reopening the store; it does not simulate a parent-process crash while the child remains alive.
+- No production data or provider credentials were used.

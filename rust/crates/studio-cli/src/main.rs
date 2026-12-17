@@ -2,7 +2,7 @@ use std::time::Duration;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: studio-cli <init|new-session|new-turn|submit|wait|stop|resume|recover|list> <store> [args...]"
+        "usage: studio-cli <init|new-session|new-turn|submit|wait|stop|resume|retry|recover|list> <store> [args...]"
     );
     std::process::exit(2);
 }
@@ -58,7 +58,7 @@ fn main() {
             }
         }
         "stop" => core.stop_worker(&args[2]),
-        "resume" => core.resume_worker(&args[2]),
+        "resume" | "retry" => core.resume_worker(&args[2]),
         "recover" => core.recover_session(&args[2]),
         "list" => {
             let data = core.snapshot_for_cli();

@@ -14,9 +14,11 @@ pub struct Core {
 impl Core {
     pub fn open(path: impl Into<std::path::PathBuf>) -> Result<Self, String> {
         let store = store::Store::open(path)?;
-        Ok(Self {
-            manager: Manager::new(store),
-        })
+        let mut manager = Manager::new(store);
+        // A previous process may have left workers in a live state. Their
+        // outcome is uncertain; mark them interrupted and never replay them.
+        manager.reconcile_stale()?;
+        Ok(Self { manager })
     }
 
     pub fn create_session(
@@ -87,6 +89,10 @@ impl Core {
         result
     }
 
+    pub fn retry_worker(&mut self, id: &str) -> Result<String, String> {
+        self.resume_worker(id)
+    }
+
     pub fn resume_worker(&mut self, id: &str) -> Result<String, String> {
         let turn_id = self
             .manager
@@ -144,10 +150,12 @@ impl Core {
             }
             return Ok("session has no turn; marked ready; nothing replayed".into());
         };
-        let all_terminal = data
-            .workers_for_turn(&turn.id)
-            .iter()
-            .all(|w| matches!(w.status.as_str(), "succeeded" | "failed" | "canceled"));
+        let all_terminal = data.workers_for_turn(&turn.id).iter().all(|w| {
+            matches!(
+                w.status.as_str(),
+                "succeeded" | "failed" | "canceled" | "interrupted"
+            )
+        });
         if !all_terminal {
             return Err("workers are still active; reconcile them first".into());
         }
@@ -209,9 +217,12 @@ impl Core {
                 if ws.is_empty() {
                     continue;
                 }
-                let all_terminal = ws
-                    .iter()
-                    .all(|w| matches!(w.status.as_str(), "succeeded" | "failed" | "canceled"));
+                let all_terminal = ws.iter().all(|w| {
+                    matches!(
+                        w.status.as_str(),
+                        "succeeded" | "failed" | "canceled" | "interrupted"
+                    )
+                });
                 if !all_terminal {
                     continue;
                 }

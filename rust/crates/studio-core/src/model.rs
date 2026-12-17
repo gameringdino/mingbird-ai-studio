@@ -40,6 +40,12 @@ pub struct WorkerSpec {
     pub cwd: Option<String>,
     pub depends_on: Option<String>,
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub max_output_bytes: u64,
+    #[serde(default)]
+    pub idle_timeout_ms: u64,
+    #[serde(default)]
+    pub repetition_threshold: usize,
 }
 
 impl WorkerSpec {
@@ -58,8 +64,30 @@ impl WorkerSpec {
             cwd: None,
             depends_on: None,
             timeout_ms: 30_000,
+            max_output_bytes: 8 * 1024 * 1024,
+            idle_timeout_ms: 0,
+            repetition_threshold: 50,
         }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ExecutionReceipt {
+    pub attempt: u32,
+    pub pid: Option<u32>,
+    pub started_at: i64,
+    pub ended_at: i64,
+    pub exit_code: Option<i32>,
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+    pub stdout_truncated: bool,
+    pub stderr_truncated: bool,
+    pub timed_out: bool,
+    pub idle_timeout: bool,
+    pub canceled: bool,
+    pub repetition_detected: bool,
+    pub repetition_detail: String,
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -72,6 +100,12 @@ pub struct Worker {
     pub cwd: Option<String>,
     pub depends_on: Option<String>,
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub max_output_bytes: u64,
+    #[serde(default)]
+    pub idle_timeout_ms: u64,
+    #[serde(default)]
+    pub repetition_threshold: usize,
     pub status: String,
     pub attempt: u32,
     pub exit_code: Option<i32>,
@@ -82,6 +116,22 @@ pub struct Worker {
     pub ended_at: Option<i64>,
     pub timed_out: bool,
     pub canceled: bool,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub attempts: Vec<ExecutionReceipt>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub idle_timeout: bool,
+    #[serde(default)]
+    pub stdout_truncated: bool,
+    #[serde(default)]
+    pub stderr_truncated: bool,
+    #[serde(default)]
+    pub repetition_detected: bool,
+    #[serde(default)]
+    pub repetition_detail: String,
 }
 
 impl Worker {
@@ -95,6 +145,9 @@ impl Worker {
             cwd: spec.cwd.clone(),
             depends_on: spec.depends_on.clone(),
             timeout_ms: spec.timeout_ms,
+            max_output_bytes: spec.max_output_bytes,
+            idle_timeout_ms: spec.idle_timeout_ms,
+            repetition_threshold: spec.repetition_threshold,
             status: "queued".into(),
             attempt,
             exit_code: None,
@@ -105,6 +158,14 @@ impl Worker {
             ended_at: None,
             timed_out: false,
             canceled: false,
+            pid: None,
+            attempts: Vec::new(),
+            last_error: None,
+            idle_timeout: false,
+            stdout_truncated: false,
+            stderr_truncated: false,
+            repetition_detected: false,
+            repetition_detail: String::new(),
         }
     }
 }
