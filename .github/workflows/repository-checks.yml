@@ -28,5 +28,5 @@ jobs:
             test -s "$file" || { echo "Missing or empty: $file"; exit 1; }
           done
           for phase in $(seq 0 11); do
-            grep -q "^## P${phase} — " docs/ROADMAP.md || { echo "Missing roadmap phase P${phase}"; exit 1; }
+            grep -q "^# P${phase} — " docs/ROADMAP.md || { echo "Missing roadmap phase P${phase}"; exit 1; }
           done
