@@ -647,6 +647,58 @@ fn pause_queued_worker_and_resume_requeues_it() {
 
 #[cfg(windows)]
 #[test]
+fn stdin_is_forwarded_to_a_running_worker() {
+    let path = temp_store("stdin");
+    let mut core = Core::open(path).unwrap();
+    let session = core
+        .create_session(
+            "stdin test",
+            temp_store("stdin-workspace").display().to_string(),
+        )
+        .unwrap();
+    let turn = core.create_turn(&session.id, "stdin").unwrap();
+    let script = "$line = [Console]::ReadLine(); Write-Output \"got:$line\"";
+    let spec = WorkerSpec::new(
+        &turn.id,
+        "stdin",
+        "powershell.exe",
+        vec![
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            script.into(),
+        ],
+    );
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    let mut running = false;
+    for _ in 0..100 {
+        if core
+            .workers()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.status == "running")
+            .unwrap_or(false)
+        {
+            running = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(running, "worker should reach running state");
+    assert_eq!(core.write_stdin(&id, "hello\n").unwrap(), "sent");
+    assert!(core.wait_idle(Duration::from_secs(10)).unwrap());
+    let worker = core.workers();
+    let worker = worker.iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "succeeded");
+    assert!(
+        worker.stdout.contains("got:hello"),
+        "stdout: {:?}",
+        worker.stdout
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn pause_suspends_execution_and_resume_continues() {
     let log = temp_store("pause-log");
     let script = format!(

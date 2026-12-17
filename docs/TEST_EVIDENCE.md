@@ -28,7 +28,7 @@ For each test record phase/task, commit, environment, command, exit code, artifa
 
 ### 2026-12-17 — P0 pause, lock, lifecycle, and live-output slice
 - Change: Windows process-tree suspend/resume for individual workers; queued pause/resume requeue; single-store lock keyed by PID + creation time with stale reclaim; `Core::shutdown` stops/drains active workers; `RecoveryReport` for interrupted workers/turns/sessions; CLI `pause`, `recover-all`, `shutdown`, and `follow`/`submit --follow` streaming.
-- Automated: `cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` — exit 0; 15/15 `studio-core` integration tests passed. New coverage includes pause-suspends-and-resumes-continues, queued pause/resume requeue, lock contention + release, stale-lock reclaim, shutdown cleanup, and the prior 10 execution/recovery tests. CLI and UI compile; their crates have 0 tests.
+- Automated: `cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` — exit 0; 16/16 `studio-core` integration tests passed. New coverage includes pause-suspends-and-resumes-continues, queued pause/resume requeue, stdin forwarding, lock contention + release, stale-lock reclaim, shutdown cleanup, and the prior 10 execution/recovery tests. CLI and UI compile; their crates have 0 tests.
 - Manual live-output check: `studio-cli submit ... powershell.exe ... --follow` printed `line0` through `line4` in real time and exited 0; `grep -q line4` succeeded. This verifies the streaming path, not interactive stdin.
 - Commands used:
   - `cargo fmt --all`

@@ -26,15 +26,16 @@ This note records the native execution slice added for P0.6/P0.8. It is a workin
 - Individual worker pause suspends the entire process tree on Windows through `NtSuspendProcess`; resume calls `NtResumeProcess`. Pausing a queued worker removes it from the admission queue; resuming a paused queued worker requeues it. A paused running worker preserves its PID and receipt history and resumes without re-executing.
 - `Core::open` takes an exclusive per-store lock keyed by process ID and creation time. A second live instance is rejected instead of racing the first; a stale lock from a dead process is reclaimed using the stored start time. This closes the prior "single application owner" assumption for local single-instance launches.
 - `Core::shutdown` stops active workers, drains the manager, and saves the store. Intentional shutdown therefore cannot leave child processes running.
-- `studio-cli submit --follow` and `studio-cli follow <store> <worker>` stream newly appended stdout/stderr while polling the manager, so live terminal output is observable without waiting for completion. This is read-only observation; interactive stdin injection is not exposed yet.
+- `studio-cli submit --follow` and `studio-cli follow <store> <worker>` stream newly appended stdout/stderr while polling the manager, so live terminal output is observable without waiting for completion. This is read-only observation; interactive stdin injection is not exposed in the CLI/UI yet.
+- `Core::write_stdin` streams bytes to a running worker through a dedicated writer thread. A Windows regression test submits a PowerShell worker that reads one line and echoes `got:<text>`; the test passes. The API is available to the UI/launcher, but no CLI/screen control is wired yet.
 
 ## Tests
 
-`cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` covers queue/dependency capping, stop/resume identity, pause suspension/resume continuation, queued pause/resume requeue, recovery without replay, bounded output, idle timeout, repetition detection, external worker kill, stale-worker reconciliation, lock contention/reclaim, shutdown cleanup, and bounded output. See `docs/TEST_EVIDENCE.md`.
+`cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` covers queue/dependency capping, stop/resume identity, pause suspension/resume continuation, queued pause/resume requeue, stdin forwarding, recovery without replay, bounded output, idle timeout, repetition detection, external worker kill, stale-worker reconciliation, lock contention/reclaim, shutdown cleanup, and bounded output. See `docs/TEST_EVIDENCE.md`.
 
 ## Explicit limits
 
-- No interactive stdin injection yet; workers can produce streamed output, but the operator cannot type into a running process through the current CLI/UI slice.
+- Interactive stdin is available through `Core::write_stdin` and covered by a Windows regression test, but CLI/UI wiring remains. Workers can produce streamed output; the operator cannot yet type into a running process through the current CLI/UI slice.
 - Pause suspension is implemented on Windows; Unix pause is not part of this slice (the tests are Windows-only). Process-tree kill on Unix uses the direct child path.
 - Symlink/junction path checks are implemented by `WorkspacePolicy` for authorized roots and working directories, but permission inheritance, write-path policy for arbitrary file tools, and Full Access parity are not implemented by this slice.
 - The lock is local per store path and assumes a single host. It does not replace a distributed lease or a cross-machine admission protocol.

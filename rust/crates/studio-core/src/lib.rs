@@ -136,6 +136,14 @@ impl Core {
         result
     }
 
+    pub fn write_stdin(&mut self, id: &str, input: &str) -> Result<String, String> {
+        let sender = self.manager.stdin_handle(id)?;
+        sender
+            .send(input.as_bytes().to_vec())
+            .map_err(|_| "worker input closed".to_string())?;
+        Ok("sent".into())
+    }
+
     pub fn pause_worker(&mut self, id: &str) -> Result<String, String> {
         let result = self.manager.pause(id);
         self.refresh_turns()?;

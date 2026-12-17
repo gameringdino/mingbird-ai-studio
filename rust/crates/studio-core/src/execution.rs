@@ -1,11 +1,11 @@
 use crate::security::WorkspacePolicy;
 use std::{
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -475,6 +475,7 @@ pub fn run_with_control(
     pause: Arc<AtomicBool>,
     slot: Arc<Mutex<Option<Child>>>,
     pid_slot: &Arc<Mutex<Option<u32>>>,
+    input: Option<mpsc::Receiver<Vec<u8>>>,
 ) -> ExecutionResult {
     let mut cmd = match prepare_command(spec) {
         Ok(cmd) => cmd,
@@ -496,7 +497,12 @@ pub fn run_with_control(
         }
     };
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = match cmd.spawn() {
+    if input.is_some() {
+        cmd.stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             return make_result(
@@ -517,6 +523,20 @@ pub fn run_with_control(
     };
     let pid = child.id();
     *pid_slot.lock().unwrap() = Some(pid);
+    if let Some(input_rx) = input {
+        let stdin = child.stdin.take().expect("stdin");
+        // The writer lives as long as the sender (the Manager's shared handle)
+        // or until the child exits and writes fail. Input is streamed without
+        // buffering the whole worker lifetime.
+        let _stdin_thread = thread::spawn(move || {
+            let mut stdin = stdin;
+            while let Ok(bytes) = input_rx.recv() {
+                if stdin.write_all(&bytes).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     *slot.lock().unwrap() = Some(child);
     let (out, err) = {
         let mut guard = slot.lock().unwrap();
@@ -687,5 +707,5 @@ pub fn run(spec: &CommandSpec) -> ExecutionResult {
     let pause = Arc::new(AtomicBool::new(false));
     let slot = Arc::new(Mutex::new(None));
     let pid_slot = Arc::new(Mutex::new(None));
-    run_with_control(spec, cancel, pause, slot, &pid_slot)
+    run_with_control(spec, cancel, pause, slot, &pid_slot, None)
 }

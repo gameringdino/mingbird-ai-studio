@@ -18,6 +18,7 @@ struct Shared {
     child: Arc<Mutex<Option<Child>>>,
     cancel: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
+    input: mpsc::Sender<Vec<u8>>,
 }
 
 struct Finished {
@@ -163,10 +164,12 @@ impl Manager {
         let pause = Arc::new(AtomicBool::new(false));
         let slot = Arc::new(Mutex::new(None));
         let pid_slot = Arc::new(Mutex::new(None));
+        let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
         let shared = Shared {
             child: slot.clone(),
             cancel: cancel.clone(),
             pause: pause.clone(),
+            input: input_tx,
         };
         let tx = self.tx.clone();
         let started_at = crate::model::now();
@@ -174,7 +177,14 @@ impl Manager {
         thread_worker.started_at = Some(started_at);
         let pid_slot_for_thread = pid_slot.clone();
         let handle = thread::spawn(move || {
-            let result = run_with_control(&spec, cancel, pause, slot, &pid_slot_for_thread);
+            let result = run_with_control(
+                &spec,
+                cancel,
+                pause,
+                slot,
+                &pid_slot_for_thread,
+                Some(input_rx),
+            );
             let mut worker = thread_worker;
             worker.status = if result.canceled {
                 "canceled".into()
@@ -251,6 +261,13 @@ impl Manager {
         let _ = handle;
         self.store.save()?;
         Ok(true)
+    }
+
+    pub fn stdin_handle(&self, id: &str) -> Result<&mpsc::Sender<Vec<u8>>, String> {
+        self.running
+            .get(id)
+            .map(|shared| &shared.input)
+            .ok_or_else(|| format!("worker is not running: {id}"))
     }
 
     pub fn pause(&mut self, id: &str) -> Result<String, String> {
