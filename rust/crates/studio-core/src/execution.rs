@@ -217,24 +217,107 @@ fn detect_repetition(stdout: &str, stderr: &str, threshold: usize) -> Option<Str
 }
 
 #[cfg(windows)]
-fn list_tree(root: u32) -> Vec<u32> {
-    let script = format!(
-        "$root={root}; $ids=New-Object System.Collections.Generic.List[uint32]; $q=New-Object System.Collections.Generic.Queue[uint32]; $q.Enqueue($root); $ids.Add($root); while ($q.Count -gt 0) {{ $p=$q.Dequeue(); Get-CimInstance Win32_Process -Filter \"ParentProcessId=$p\" | ForEach-Object {{ $ids.Add($_.ProcessId); $q.Enqueue($_.ProcessId) }} }}; $ids -join ','"
-    );
-    let Ok(output) = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
-    else {
-        return Vec::new();
-    };
-    if !output.status.success() {
+mod process_snapshot {
+    use std::os::windows::raw::HANDLE;
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+    const MAX_PATH: usize = 260;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; MAX_PATH],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> HANDLE;
+        fn Process32FirstW(snapshot: HANDLE, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: HANDLE, entry: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(handle: HANDLE) -> i32;
+    }
+
+    /// (pid, parent pid) for every process in one consistent snapshot.
+    pub fn processes() -> Vec<(u32, u32)> {
+        // SAFETY: plain FFI call; the returned handle is checked and closed
+        // below on every path.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return Vec::new();
+        }
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; MAX_PATH],
+        };
+        let mut out = Vec::new();
+        // SAFETY: `snapshot` is a valid snapshot handle and `entry` is a
+        // correctly sized PROCESSENTRY32W with dw_size set, as the API requires.
+        let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) };
+        while ok != 0 {
+            out.push((entry.th32_process_id, entry.th32_parent_process_id));
+            // SAFETY: as above.
+            ok = unsafe { Process32NextW(snapshot, &mut entry) };
+        }
+        // SAFETY: `snapshot` was returned by CreateToolhelp32Snapshot and is
+        // closed exactly once.
+        unsafe { CloseHandle(snapshot) };
+        out
+    }
+}
+
+/// The root process and all of its descendants, root first.
+///
+/// Uses one native process snapshot (milliseconds) instead of spawning a
+/// shell. A process only counts as a child when it started no earlier than
+/// its parent: Windows does not clear a parent PID when the parent exits, so
+/// an old process whose parent PID was later reused by `root` (or by one of
+/// its descendants) must not be treated as part of the tree.
+#[cfg(windows)]
+pub fn list_tree(root: u32) -> Vec<u32> {
+    let all = process_snapshot::processes();
+    if !all.iter().any(|(pid, _)| *pid == root) {
         return Vec::new();
     }
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .split(',')
-        .filter_map(|s| s.trim().parse::<u32>().ok())
-        .collect()
+    let mut tree = vec![root];
+    let mut index = 0;
+    while index < tree.len() {
+        let parent = tree[index];
+        let parent_started = crate::store::process_start_time(parent);
+        for (pid, ppid) in &all {
+            if *ppid != parent || *pid == parent || tree.contains(pid) {
+                continue;
+            }
+            let child_started = crate::store::process_start_time(*pid);
+            let newer = match (parent_started, child_started) {
+                (Some(p), Some(c)) => c >= p,
+                // Cannot prove the relationship either way; include it so
+                // a real child is not left running.
+                _ => true,
+            };
+            if newer {
+                tree.push(*pid);
+            }
+        }
+        index += 1;
+    }
+    tree
 }
 
 #[cfg(windows)]
@@ -321,7 +404,7 @@ pub fn resume_tree(root: u32) -> std::io::Result<Vec<u32>> {
 }
 
 #[cfg(unix)]
-fn list_tree(root: u32) -> Vec<u32> {
+pub fn list_tree(root: u32) -> Vec<u32> {
     vec![root]
 }
 

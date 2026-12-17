@@ -937,3 +937,37 @@ fn large_output_written_just_before_exit_is_not_lost() {
     );
     assert!(result.error.is_none(), "{:?}", result.error);
 }
+
+#[test]
+fn process_tree_lists_descendants_quickly() {
+    // cmd starts ping as its child; the tree must contain both.
+    let mut parent = std::process::Command::new("cmd")
+        .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+        .spawn()
+        .unwrap();
+    let root = parent.id();
+    let mut tree = Vec::new();
+    let mut slowest = Duration::ZERO;
+    for _ in 0..50 {
+        let started = std::time::Instant::now();
+        tree = studio_core::execution::list_tree(root);
+        slowest = slowest.max(started.elapsed());
+        if tree.len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = studio_core::execution::terminate_tree(root);
+    let _ = parent.wait();
+
+    assert_eq!(tree.first(), Some(&root), "root comes first: {tree:?}");
+    assert!(tree.len() >= 2, "child process must be listed: {tree:?}");
+    assert!(
+        slowest < Duration::from_millis(500),
+        "tree lookup took {slowest:?}; it must not spawn a shell"
+    );
+    assert!(
+        studio_core::execution::list_tree(root).is_empty(),
+        "an exited root has no tree"
+    );
+}
