@@ -55,3 +55,13 @@ studio-cli submit <store> <turn> stream powershell -NoProfile -Command "Write-Ou
 ```
 
 These findings are acceptance blockers for the CLI streaming/exit-code portion, not for the core execution engine. They do not mark P0 complete.
+
+## P0 review fixes: recovery, output, process tree, CLI streaming and exit code
+
+- Branch `feature/p0-merger`, commits 9e75f73 (recovery PID identity, output drain, CLI attach and exit code), 45256c2 (native process-tree snapshot) and the streaming commit that adds this entry. Windows 11 local, Rust 1.100.1.
+- Change: running workers' output is copied into the worker row on every `pump`, so `follow` and `submit --follow` print it as it arrives; worker stderr goes to the CLI's stderr. A PID that was not known when the worker started is recorded and persisted on a later pump.
+- Automated: `cargo fmt --all -- --check` exit 0; `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` exit 0; `cargo test --offline --locked --workspace` 22/22 core integration tests passed in three consecutive runs. New tests: recovery with a reused PID, with no recorded start time and with a matching process; 3 MB of output written just before exit; process-tree lookup under 500 ms; output visible while a worker runs.
+- Live streaming re-check (same scenario as the independent finding): PowerShell worker printing `line0`, `line1`, `line2` two seconds apart, then `exit 3`, run with `studio-cli submit ... --follow` and stdout redirected to a file. Observed in the file: `line0` at 1000 ms, `line0,line1` at 3000 ms, `line0,line1,line2` at 5000 ms. CLI exit code 3. Store lock removed afterwards.
+- Live exit-code re-check: worker `cmd /C "exit 3"` → CLI exit 3; `cmd /C "echo hi" --follow` → prints `hi`, exit 0.
+- Limitations: CI result for these commits is recorded on the PR, not here. Pause/resume does not yet pause the wall-clock and idle budgets; lock acquisition has known races; managed workers keep an open stdin pipe; Unix pause/stop is not implemented. P0 is not complete.
+

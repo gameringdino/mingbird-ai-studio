@@ -971,3 +971,47 @@ fn process_tree_lists_descendants_quickly() {
         "an exited root has no tree"
     );
 }
+
+#[test]
+fn running_worker_output_is_visible_before_it_finishes() {
+    let path = temp_store("streaming");
+    let mut core = Core::open(&path).unwrap();
+    let session = core
+        .create_session("stream", temp_store("workspace").display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, "stream").unwrap();
+    let spec = WorkerSpec::new(
+        &turn.id,
+        "two lines",
+        "cmd",
+        vec![
+            "/C".into(),
+            "echo line0& ping -n 4 127.0.0.1 >nul& echo line1".into(),
+        ],
+    );
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+
+    let mut seen_early = None;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        core.pump().unwrap();
+        let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+        if worker.stdout.contains("line0") {
+            seen_early = Some(worker);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let early = seen_early.expect("first line should be visible while the worker runs");
+    assert_eq!(early.status, "running");
+    assert!(!early.stdout.contains("line1"), "{:?}", early.stdout);
+
+    assert!(core.wait_idle(Duration::from_secs(10)).unwrap());
+    let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "succeeded");
+    assert!(
+        worker.stdout.starts_with(&early.stdout),
+        "output only grows"
+    );
+    assert!(worker.stdout.contains("line1"));
+}

@@ -1,4 +1,4 @@
-use crate::execution::{run_with_control, CommandSpec};
+use crate::execution::{run_with_control, CommandSpec, OutputBuffer};
 use crate::model::{RecoveryReport, Worker, WorkerSpec};
 use crate::store::Store;
 use std::{
@@ -19,6 +19,12 @@ struct Shared {
     cancel: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
     input: mpsc::Sender<Vec<u8>>,
+    /// Live output of the running process.
+    output: Arc<OutputBuffer>,
+    /// Byte counts already copied into the worker row.
+    seen: (usize, usize),
+    /// Set by the execution thread once the child is spawned.
+    pid_slot: Arc<Mutex<Option<u32>>>,
 }
 
 struct Finished {
@@ -79,8 +85,55 @@ impl Manager {
             self.queue.retain(|x| x != &id);
             self.store.save()?;
         }
+        if self.refresh_live_output() {
+            self.store.save()?;
+        }
         let _ = self.start_ready()?;
         Ok(())
+    }
+
+    /// Copy output captured so far into each running worker's row, so
+    /// readers see it while the worker runs. Output is kept in memory only:
+    /// the row is persisted with its final output when the worker finishes.
+    ///
+    /// Also records a PID that was not yet known when the worker started
+    /// (spawning can take longer than the start-up wait). Returns true when
+    /// a PID was recorded, so the caller persists it for crash recovery.
+    fn refresh_live_output(&mut self) -> bool {
+        let mut pid_recorded = false;
+        for (id, shared) in self.running.iter_mut() {
+            let late_pid = *shared.pid_slot.lock().unwrap();
+            if let Some(pid) = late_pid {
+                if let Some(w) = self
+                    .store
+                    .data_mut()
+                    .workers
+                    .iter_mut()
+                    .find(|w| &w.id == id && w.pid.is_none())
+                {
+                    w.pid = Some(pid);
+                    w.pid_started = crate::store::process_start_time(pid);
+                    pid_recorded = true;
+                }
+            }
+            let lens = shared.output.lens();
+            if lens == shared.seen {
+                continue;
+            }
+            shared.seen = lens;
+            let (stdout, stderr) = shared.output.snapshot();
+            if let Some(w) = self
+                .store
+                .data_mut()
+                .workers
+                .iter_mut()
+                .find(|w| &w.id == id)
+            {
+                w.stdout = stdout;
+                w.stderr = stderr;
+            }
+        }
+        pid_recorded
     }
 
     pub fn wait_idle(&mut self, timeout: Duration) -> Result<bool, String> {
@@ -165,11 +218,16 @@ impl Manager {
         let slot = Arc::new(Mutex::new(None));
         let pid_slot = Arc::new(Mutex::new(None));
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
+        let output = Arc::new(OutputBuffer::new());
+        let output_for_thread = output.clone();
         let shared = Shared {
             child: slot.clone(),
             cancel: cancel.clone(),
             pause: pause.clone(),
             input: input_tx,
+            output,
+            seen: (0, 0),
+            pid_slot: pid_slot.clone(),
         };
         let tx = self.tx.clone();
         let started_at = crate::model::now();
@@ -184,6 +242,7 @@ impl Manager {
                 slot,
                 &pid_slot_for_thread,
                 Some(input_rx),
+                output_for_thread,
             );
             let mut worker = thread_worker;
             worker.status = if result.canceled {
@@ -240,8 +299,11 @@ impl Manager {
         // The execution thread writes the child pid as soon as it spawns the
         // process. Publish it to the durable worker row so external cancellation
         // and crash reconciliation can address the exact process tree.
+        // Usually ready within milliseconds; a slow spawn that misses this
+        // deadline is recorded later by `refresh_live_output`.
         let mut assigned_pid = None;
-        for _ in 0..100 {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
             if let Some(pid) = *pid_slot.lock().unwrap() {
                 assigned_pid = Some(pid);
                 break;

@@ -45,7 +45,7 @@ This note records the native execution slice added for P0.6/P0.8. It is a workin
 
 ChatGPT's independent review found two CLI acceptance gaps that are not covered by the core integration suite:
 
-- Incremental streaming is not proven: a PowerShell worker emitting `line0`, sleeping 2 seconds, emitting `line1`, sleeping 2 seconds, and emitting `line2` had all three lines present at the 1-second mark. The earlier manual `line0`–`line4` check established eventual output only, not real-time delivery.
-- CLI exit-code propagation is not implemented: `studio-cli submit <store> <turn> fail cmd /C exit 3 --follow` exited `0` for a worker that exited `3`. The shared `follow_worker` helper returns success for terminal failed/canceled/interrupted/stopped workers; `follow` shares that path.
+- Resolved (streaming commit on `feature/p0-merger`; see TEST_EVIDENCE.md): incremental streaming was not proven: a PowerShell worker emitting `line0`, sleeping 2 seconds, emitting `line1`, sleeping 2 seconds, and emitting `line2` had all three lines present at the 1-second mark. The earlier manual `line0`–`line4` check established eventual output only, not real-time delivery.
+- Resolved in 9e75f73 (see TEST_EVIDENCE.md): CLI exit-code propagation was not implemented: `studio-cli submit <store> <turn> fail cmd /C exit 3 --follow` exited `0` for a worker that exited `3`. The shared `follow_worker` helper returns success for terminal failed/canceled/interrupted/stopped workers; `follow` shares that path.
 
 These are open CLI acceptance blockers. They do not indicate a failure of the core execution engine or its 16/16 tests.

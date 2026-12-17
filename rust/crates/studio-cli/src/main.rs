@@ -44,15 +44,20 @@ fn attach_worker(
             .iter()
             .find(|w| w.id == id)
             .ok_or("worker not found")?;
-        if stream && worker.stdout.len() > last_out {
-            print!("{}", &worker.stdout[last_out..]);
-            last_out = worker.stdout.len();
-            io::stdout().flush().map_err(|e| e.to_string())?;
-        }
-        if stream && worker.stderr.len() > last_err {
-            print!("[stderr] {}", &worker.stderr[last_err..]);
-            last_err = worker.stderr.len();
-            io::stdout().flush().map_err(|e| e.to_string())?;
+        if stream {
+            // The core only ever extends a running worker's output, so the
+            // new part starts at the previous length. `get` keeps a
+            // non-extending update (should one happen) from panicking.
+            if let Some(new) = worker.stdout.get(last_out..).filter(|s| !s.is_empty()) {
+                print!("{new}");
+                last_out = worker.stdout.len();
+                io::stdout().flush().map_err(|e| e.to_string())?;
+            }
+            if let Some(new) = worker.stderr.get(last_err..).filter(|s| !s.is_empty()) {
+                eprint!("{new}");
+                last_err = worker.stderr.len();
+                io::stderr().flush().map_err(|e| e.to_string())?;
+            }
         }
         if TERMINAL.contains(&worker.status.as_str()) {
             let code = worker_exit_code(worker);

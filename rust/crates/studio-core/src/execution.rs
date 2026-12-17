@@ -126,21 +126,73 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-struct OutputBuffer {
+/// Output captured from a running process. Shared with the caller so it can
+/// read output while the process is still running.
+pub struct OutputBuffer {
     stdout: Mutex<Vec<u8>>,
     stderr: Mutex<Vec<u8>>,
     stdout_truncated: AtomicBool,
     stderr_truncated: AtomicBool,
 }
 
+impl Default for OutputBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Decode `bytes`, leaving out an incomplete UTF-8 sequence at the very end
+/// (the rest of it has not been read yet). Successive calls on a growing
+/// buffer therefore return strings that only ever extend each other.
+fn complete_prefix(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(error) if error.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned()
+        }
+        Err(_) => {
+            // An invalid sequence somewhere: decode lossily, but still keep
+            // back a trailing incomplete sequence.
+            let mut end = bytes.len();
+            for back in 1..=3.min(bytes.len()) {
+                let candidate = bytes.len() - back;
+                if let Err(e) = std::str::from_utf8(&bytes[candidate..]) {
+                    if e.error_len().is_none() && e.valid_up_to() == 0 {
+                        end = candidate;
+                        break;
+                    }
+                }
+            }
+            String::from_utf8_lossy(&bytes[..end]).into_owned()
+        }
+    }
+}
+
 impl OutputBuffer {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             stdout: Mutex::new(Vec::new()),
             stderr: Mutex::new(Vec::new()),
             stdout_truncated: AtomicBool::new(false),
             stderr_truncated: AtomicBool::new(false),
         }
+    }
+
+    /// Bytes captured so far on (stdout, stderr).
+    pub fn lens(&self) -> (usize, usize) {
+        (
+            self.stdout.lock().unwrap().len(),
+            self.stderr.lock().unwrap().len(),
+        )
+    }
+
+    /// Output captured so far as (stdout, stderr), without a trailing
+    /// incomplete UTF-8 sequence.
+    pub fn snapshot(&self) -> (String, String) {
+        (
+            complete_prefix(&self.stdout.lock().unwrap()),
+            complete_prefix(&self.stderr.lock().unwrap()),
+        )
     }
 
     fn take(&self) -> (String, bool, String, bool) {
@@ -597,6 +649,7 @@ pub fn run_with_control(
     slot: Arc<Mutex<Option<Child>>>,
     pid_slot: &Arc<Mutex<Option<u32>>>,
     input: Option<mpsc::Receiver<Vec<u8>>>,
+    output: Arc<OutputBuffer>,
 ) -> ExecutionResult {
     let mut cmd = match prepare_command(spec) {
         Ok(cmd) => cmd,
@@ -671,7 +724,6 @@ pub fn run_with_control(
         )
     };
     let progress = Arc::new(Progress::new());
-    let output = Arc::new(OutputBuffer::new());
     let cap = spec.max_output_bytes;
     let out_progress = progress.clone();
     let err_progress = progress.clone();
@@ -843,5 +895,6 @@ pub fn run(spec: &CommandSpec) -> ExecutionResult {
     let pause = Arc::new(AtomicBool::new(false));
     let slot = Arc::new(Mutex::new(None));
     let pid_slot = Arc::new(Mutex::new(None));
-    run_with_control(spec, cancel, pause, slot, &pid_slot, None)
+    let output = Arc::new(OutputBuffer::new());
+    run_with_control(spec, cancel, pause, slot, &pid_slot, None, output)
 }
