@@ -1,0 +1,39 @@
+name: Native Rust CI
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-ci.yml"
+  push:
+    branches: [main, develop]
+    paths:
+      - "rust/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inspect required workspace
+        shell: pwsh
+        run: |
+          if (!(Test-Path Cargo.toml) -or !(Test-Path Cargo.lock)) { throw "Rust workspace or lockfile missing; source import is required." }
+      - name: Set up Rust stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Format
+        run: cargo +stable fmt --all -- --check
+      - name: Lint
+        run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo +stable test --workspace --locked
