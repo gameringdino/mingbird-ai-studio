@@ -78,7 +78,7 @@ impl Manager {
             self.queue.retain(|x| x != &id);
             self.store.save()?;
         }
-        while self.start_ready()? {}
+        let _ = self.start_ready()?;
         Ok(())
     }
 
@@ -104,7 +104,7 @@ impl Manager {
             let data = self.store.data();
             let mut found = None;
             for id in self.queue.iter() {
-                let Some(w) = data.workers.iter().find(|w| w.id == *id) else {
+                let Some(w) = data.workers.iter().find(|w| &w.id == id) else {
                     continue;
                 };
                 if w.status != "queued" {
@@ -135,7 +135,7 @@ impl Manager {
                 .data()
                 .workers
                 .iter()
-                .find(|w| w.id == id)
+                .find(|w| &w.id == &id)
                 .unwrap()
                 .clone();
             (
@@ -201,7 +201,7 @@ impl Manager {
             .data()
             .workers
             .iter()
-            .find(|w| w.id == id)
+            .find(|w| &w.id == id)
             .ok_or("worker not found")?
             .status
             .clone();
@@ -253,7 +253,7 @@ impl Manager {
             .data()
             .workers
             .iter()
-            .find(|w| w.id == id)
+            .find(|w| &w.id == id)
             .ok_or("worker not found")?
             .status
             .clone();
