@@ -7,3 +7,4 @@
 - ADR-006: P10 is native UI redesign, with functional inspiration from Hermes but an original visual design.
 - ADR-007: Private repository; no secrets, private state, raw evidence, weights, private datasets or unauthorized release. Audit selected source before import.
 - ADR-008: CI tests synthetic behavior; Windows hardware/live provider tests need separate receipts. Track measured prefill, generation, tool-resume and recall independently.
+- ADR-009: Every legacy module gets exactly one disposition in `docs/MERGER_INVENTORY.md`: Port (reimplement in Rust, legacy module as spec), Adapter (keep external tool behind a bounded subprocess), Replace (UI/platform glue), Merge (duplicate of another module or native code) or Fixture (convert to Rust test or acceptance receipt). Legacy code is never imported as-is; a module is retired only after its native replacement passes its parity fixture.
