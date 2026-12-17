@@ -21,14 +21,21 @@ This note records the native execution slice added for P0.6/P0.8. It is a workin
 - `Core::open` reconciles workers persisted as `running`/`stopping` from a previous process. Their outcome is uncertain, so they become `interrupted`, a stale receipt is appended, and recovery explicitly does not replay them.
 - External child death is observed as a normal failed attempt with a receipt; it is not treated as a successful no-op.
 
+## Pause, single-instance locks, and lifecycle
+
+- Individual worker pause suspends the entire process tree on Windows through `NtSuspendProcess`; resume calls `NtResumeProcess`. Pausing a queued worker removes it from the admission queue; resuming a paused queued worker requeues it. A paused running worker preserves its PID and receipt history and resumes without re-executing.
+- `Core::open` takes an exclusive per-store lock keyed by process ID and creation time. A second live instance is rejected instead of racing the first; a stale lock from a dead process is reclaimed using the stored start time. This closes the prior "single application owner" assumption for local single-instance launches.
+- `Core::shutdown` stops active workers, drains the manager, and saves the store. Intentional shutdown therefore cannot leave child processes running.
+- `studio-cli submit --follow` and `studio-cli follow <store> <worker>` stream newly appended stdout/stderr while polling the manager, so live terminal output is observable without waiting for completion. This is read-only observation; interactive stdin injection is not exposed yet.
+
 ## Tests
 
-`cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` covers queue/dependency capping, stop/resume identity, recovery without replay, bounded output, idle timeout, repetition detection, external worker kill, and stale-worker reconciliation. See `docs/TEST_EVIDENCE.md`.
+`cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` covers queue/dependency capping, stop/resume identity, pause suspension/resume continuation, queued pause/resume requeue, recovery without replay, bounded output, idle timeout, repetition detection, external worker kill, stale-worker reconciliation, lock contention/reclaim, shutdown cleanup, and bounded output. See `docs/TEST_EVIDENCE.md`.
 
 ## Explicit limits
 
-- No interactive stdout streaming callback yet; output is bounded and retained, but the current UI/CLI still polls at completion.
-- Pause is not implemented as process suspension; stop/resume is the available lifecycle control.
-- Symlink/junction path checks, permission inheritance, and Full Access parity are not implemented by this slice.
-- Stale reconciliation assumes a single application owner. It cannot distinguish a legitimate second instance from a crashed predecessor without a lock/heartbeat protocol (P0.7).
+- No interactive stdin injection yet; workers can produce streamed output, but the operator cannot type into a running process through the current CLI/UI slice.
+- Pause suspension is implemented on Windows; Unix pause is not part of this slice (the tests are Windows-only). Process-tree kill on Unix uses the direct child path.
+- Symlink/junction path checks are implemented by `WorkspacePolicy` for authorized roots and working directories, but permission inheritance, write-path policy for arbitrary file tools, and Full Access parity are not implemented by this slice.
+- The lock is local per store path and assumes a single host. It does not replace a distributed lease or a cross-machine admission protocol.
 - Provider disconnects, network loss, and partial side effects outside the local process boundary are not injected here.

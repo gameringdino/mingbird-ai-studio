@@ -11,6 +11,12 @@ fn temp_store(name: &str) -> std::path::PathBuf {
     path
 }
 
+fn line_count(path: &std::path::PathBuf) -> usize {
+    std::fs::read_to_string(path)
+        .map(|text| text.lines().count())
+        .unwrap_or(0)
+}
+
 #[test]
 fn native_execution_queue_caps_at_three_and_waits_for_dependencies() {
     let path = temp_store("queue");
@@ -317,7 +323,7 @@ fn externally_killed_worker_records_a_terminal_attempt() {
 #[test]
 fn stale_running_worker_is_reconciled_without_replay() {
     let path = temp_store("stale-worker");
-    let session_id = {
+    let _session_id = {
         let mut core = Core::open(&path).unwrap();
         let session = core
             .create_session("stale test", temp_store("workspace").display().to_string())
@@ -346,9 +352,10 @@ fn stale_running_worker_is_reconciled_without_replay() {
     };
     // Dropping Core simulates an app restart; the child was killed but the
     // persisted worker still says running until the new process reconciles it.
-    let mut core = Core::open(&path).unwrap();
-    let msg = core.recover_session(&session_id).unwrap();
-    assert!(msg.contains("no replay"), "{msg}");
+    let core = Core::open(&path).unwrap();
+    assert_eq!(core.last_recovery.interrupted_workers, 1);
+    assert_eq!(core.last_recovery.interrupted_turns, 1);
+    assert_eq!(core.last_recovery.blocked_sessions, 1);
     let workers = core.workers();
     let worker = workers.iter().find(|w| w.status == "interrupted").unwrap();
     assert!(
@@ -356,7 +363,7 @@ fn stale_running_worker_is_reconciled_without_replay() {
             .attempts
             .last()
             .and_then(|r| r.error.as_ref())
-            .map(|e| e.contains("stale worker"))
+            .map(|e| e.contains("not replayed"))
             .unwrap_or(false),
         "stale receipt must explain the uncertain outcome"
     );
@@ -367,6 +374,362 @@ fn stale_running_worker_is_reconciled_without_replay() {
             .find(|t| t.id == worker.turn_id)
             .unwrap()
             .status,
-        "failed"
+        "interrupted"
+    );
+    assert_eq!(core.sessions()[0].status, "blocked");
+}
+
+#[test]
+fn second_instance_is_locked_and_first_releases_the_lock() {
+    let path = temp_store("lock");
+    let first = Core::open(&path).unwrap();
+    let second = Core::open(&path);
+    assert!(second.is_err(), "a second live instance must be rejected");
+    drop(first);
+    let core = Core::open(&path).unwrap();
+    assert_eq!(core.last_recovery.interrupted_workers, 0);
+    drop(core);
+}
+
+#[test]
+fn stale_lock_is_reclaimed_after_process_exit() {
+    let path = temp_store("stale-lock");
+    std::fs::write(path.with_extension("lock"), "999999\n0\n").unwrap();
+    let core = Core::open(&path).unwrap();
+    assert_eq!(core.last_recovery.interrupted_workers, 0);
+    drop(core);
+}
+
+#[test]
+fn shutdown_stops_active_workers_and_releases_the_store() {
+    let path = temp_store("shutdown");
+    let mut core = Core::open(&path).unwrap();
+    let session = core
+        .create_session(
+            "shutdown test",
+            temp_store("shutdown-workspace").display().to_string(),
+        )
+        .unwrap();
+    let turn = core.create_turn(&session.id, "shutdown worker").unwrap();
+    let spec = WorkerSpec::new(
+        &turn.id,
+        "long",
+        "cmd",
+        vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
+    );
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    let mut running = false;
+    for _ in 0..100 {
+        if core
+            .workers()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.status == "running")
+            .unwrap_or(false)
+        {
+            running = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(running, "worker should reach running state");
+    assert!(core.shutdown().unwrap().contains("shutdown complete"));
+    let workers = core.workers();
+    let worker = workers.iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "canceled");
+    drop(core);
+    let reopened = Core::open(&path).unwrap();
+    assert_eq!(reopened.last_recovery.interrupted_workers, 0);
+}
+
+#[test]
+fn workspace_rejects_cwd_outside_the_authorized_root() {
+    let root = temp_store("workspace-root");
+    let outside = temp_store("workspace-outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut core = Core::open(temp_store("workspace-deny")).unwrap();
+    let session = core
+        .create_session("workspace deny", root.display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, "deny escape").unwrap();
+    let mut spec = WorkerSpec::new(
+        &turn.id,
+        "outside",
+        "cmd",
+        vec!["/C".into(), "echo should-not-run".into()],
+    );
+    spec.workspace = Some(root.display().to_string());
+    spec.cwd = Some(outside.display().to_string());
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    assert!(core.wait_idle(Duration::from_secs(5)).unwrap());
+    let workers = core.workers();
+    let worker = workers.iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "failed");
+    assert!(
+        worker
+            .last_error
+            .as_deref()
+            .unwrap_or("")
+            .contains("outside authorized"),
+        "{:?}",
+        worker.last_error
+    );
+    assert!(
+        !worker.stdout.contains("should-not-run"),
+        "rejected command must not execute"
+    );
+}
+
+#[test]
+fn workspace_allows_a_command_inside_the_root() {
+    let root = temp_store("workspace-ok");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut core = Core::open(temp_store("workspace-allow")).unwrap();
+    let session = core
+        .create_session("workspace allow", root.display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, "allow inside").unwrap();
+    let mut spec = WorkerSpec::new(
+        &turn.id,
+        "inside",
+        if cfg!(windows) { "cmd" } else { "sh" },
+        if cfg!(windows) {
+            vec!["/C".into(), "echo inside-ok".into()]
+        } else {
+            vec!["-c".into(), "echo inside-ok".into()]
+        },
+    );
+    spec.workspace = Some(root.display().to_string());
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    assert!(core.wait_idle(Duration::from_secs(10)).unwrap());
+    let workers = core.workers();
+    let worker = workers.iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "succeeded");
+    assert!(worker.stdout.contains("inside-ok"));
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_rejects_symlink_escape() {
+    let root = temp_store("workspace-symlink-root");
+    let outside = temp_store("workspace-symlink-outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+    let mut core = Core::open(&temp_store("workspace-symlink")).unwrap();
+    let session = core
+        .create_session("workspace symlink", root.display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, "symlink escape").unwrap();
+    let mut spec = WorkerSpec::new(
+        &turn.id,
+        "symlink",
+        "sh",
+        vec!["-c".into(), "echo should-not-run".into()],
+    );
+    spec.workspace = Some(root.display().to_string());
+    spec.cwd = Some(root.join("link").display().to_string());
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+    assert!(core.wait_idle(Duration::from_secs(5)).unwrap());
+    let worker = core.workers().iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "failed");
+    assert!(
+        worker
+            .last_error
+            .as_deref()
+            .unwrap_or("")
+            .contains("outside authorized"),
+        "{:?}",
+        worker.last_error
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn pause_queued_worker_and_resume_requeues_it() {
+    let path = temp_store("pause-queue");
+    let mut core = Core::open(path).unwrap();
+    let session = core
+        .create_session(
+            "pause queue test",
+            temp_store("pause-queue-workspace").display().to_string(),
+        )
+        .unwrap();
+    let turn = core.create_turn(&session.id, "queue pause").unwrap();
+    let first_spec = WorkerSpec::new(
+        &turn.id,
+        "first",
+        "cmd",
+        vec!["/C".into(), "ping -n 10 127.0.0.1 >nul".into()],
+    );
+    let first = core.submit_worker(&turn.id, first_spec).unwrap();
+    let mut running = false;
+    for _ in 0..100 {
+        if core
+            .workers()
+            .iter()
+            .find(|w| w.id == first)
+            .map(|w| w.status == "running")
+            .unwrap_or(false)
+        {
+            running = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(running, "first worker should start");
+
+    let mut second_spec = WorkerSpec::new(
+        &turn.id,
+        "second",
+        "cmd",
+        vec!["/C".into(), "echo second".into()],
+    );
+    second_spec.depends_on = Some(first.clone());
+    let second = core.submit_worker(&turn.id, second_spec).unwrap();
+    let mut queued = false;
+    for _ in 0..100 {
+        if core
+            .workers()
+            .iter()
+            .find(|w| w.id == second)
+            .map(|w| w.status == "queued")
+            .unwrap_or(false)
+        {
+            queued = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(queued, "dependent worker should queue");
+
+    core.pause_worker(&second).unwrap();
+    assert_eq!(
+        core.workers()
+            .iter()
+            .find(|w| w.id == second)
+            .unwrap()
+            .status,
+        "paused"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        core.workers()
+            .iter()
+            .find(|w| w.id == second)
+            .unwrap()
+            .status,
+        "paused",
+        "queued worker must not start while paused"
+    );
+
+    core.resume_worker(&second).unwrap();
+    assert_eq!(
+        core.workers()
+            .iter()
+            .find(|w| w.id == second)
+            .unwrap()
+            .status,
+        "queued"
+    );
+    assert!(core.wait_idle(Duration::from_secs(25)).unwrap());
+    let workers = core.workers();
+    assert_eq!(
+        workers.iter().find(|w| w.id == first).unwrap().status,
+        "succeeded"
+    );
+    assert_eq!(
+        workers.iter().find(|w| w.id == second).unwrap().status,
+        "succeeded"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn pause_suspends_execution_and_resume_continues() {
+    let log = temp_store("pause-log");
+    let script = format!(
+        "$log='{}'; for ($i=0; $i -lt 80; $i++) {{ Add-Content -LiteralPath $log (Get-Date).ToString('O'); Start-Sleep -Milliseconds 100 }}",
+        log.display().to_string().replace('\'', "''")
+    );
+    let mut core = Core::open(temp_store("pause")).unwrap();
+    let session = core
+        .create_session(
+            "pause test",
+            temp_store("pause-workspace").display().to_string(),
+        )
+        .unwrap();
+    let turn = core.create_turn(&session.id, "pause resume").unwrap();
+    let spec = WorkerSpec::new(
+        &turn.id,
+        "long",
+        "powershell.exe",
+        vec![
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            script,
+        ],
+    );
+    let id = core.submit_worker(&turn.id, spec).unwrap();
+
+    let mut running = false;
+    for _ in 0..100 {
+        if core
+            .workers()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.status == "running")
+            .unwrap_or(false)
+        {
+            running = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(running, "worker should reach running state");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while line_count(&log) == 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        line_count(&log) > 0,
+        "worker should produce output before pause"
+    );
+
+    core.pause_worker(&id).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let paused = core
+            .workers()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.status == "paused")
+            .unwrap_or(false);
+        if paused || std::time::Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Allow the suspension call to land before taking the baseline; writes
+    // after this point would mean pause did not actually stop the process.
+    std::thread::sleep(Duration::from_millis(500));
+    let paused_count = line_count(&log);
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert_eq!(
+        paused_count,
+        line_count(&log),
+        "process must stop writing while paused"
+    );
+
+    core.resume_worker(&id).unwrap();
+    assert!(core.wait_idle(Duration::from_secs(20)).unwrap());
+    let workers = core.workers();
+    let worker = workers.iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.status, "succeeded");
+    assert!(
+        line_count(&log) > paused_count,
+        "work must continue after resume"
     );
 }

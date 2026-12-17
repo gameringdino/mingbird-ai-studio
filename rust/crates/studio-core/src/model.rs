@@ -39,6 +39,10 @@ pub struct WorkerSpec {
     pub args: Vec<String>,
     pub cwd: Option<String>,
     pub depends_on: Option<String>,
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub allowed_roots: Vec<String>,
     pub timeout_ms: u64,
     #[serde(default)]
     pub max_output_bytes: u64,
@@ -63,6 +67,8 @@ impl WorkerSpec {
             args,
             cwd: None,
             depends_on: None,
+            workspace: None,
+            allowed_roots: Vec::new(),
             timeout_ms: 30_000,
             max_output_bytes: 8 * 1024 * 1024,
             idle_timeout_ms: 0,
@@ -99,6 +105,10 @@ pub struct Worker {
     pub args: Vec<String>,
     pub cwd: Option<String>,
     pub depends_on: Option<String>,
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub allowed_roots: Vec<String>,
     pub timeout_ms: u64,
     #[serde(default)]
     pub max_output_bytes: u64,
@@ -144,6 +154,8 @@ impl Worker {
             args: spec.args.clone(),
             cwd: spec.cwd.clone(),
             depends_on: spec.depends_on.clone(),
+            workspace: spec.workspace.clone(),
+            allowed_roots: spec.allowed_roots.clone(),
             timeout_ms: spec.timeout_ms,
             max_output_bytes: spec.max_output_bytes,
             idle_timeout_ms: spec.idle_timeout_ms,
@@ -175,6 +187,15 @@ pub struct AppData {
     pub sessions: Vec<Session>,
     pub turns: Vec<Turn>,
     pub workers: Vec<Worker>,
+}
+
+/// Outcome of reconciling workers/turns left active by a previous process.
+/// Recovery is never a replay: interrupted work is reported for inspection.
+#[derive(Clone, Debug, Default)]
+pub struct RecoveryReport {
+    pub interrupted_workers: usize,
+    pub interrupted_turns: usize,
+    pub blocked_sessions: usize,
 }
 
 impl AppData {

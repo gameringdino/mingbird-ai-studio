@@ -25,3 +25,14 @@ For each test record phase/task, commit, environment, command, exit code, artifa
   - `cargo check --offline --locked --manifest-path rust/Cargo.toml --workspace`
 - Evidence limits: Windows/Linux execution and process-tree kill paths are covered by native tests where the platform supports them; this is not a live Hermes Full Access side-by-side run, not a live UI acceptance, and not proof of provider/network failure behavior. The `stale` test simulates app restart by killing the child and reopening the store; it does not simulate a parent-process crash while the child remains alive.
 - No production data or provider credentials were used.
+
+### 2026-12-17 — P0 pause, lock, lifecycle, and live-output slice
+- Change: Windows process-tree suspend/resume for individual workers; queued pause/resume requeue; single-store lock keyed by PID + creation time with stale reclaim; `Core::shutdown` stops/drains active workers; `RecoveryReport` for interrupted workers/turns/sessions; CLI `pause`, `recover-all`, `shutdown`, and `follow`/`submit --follow` streaming.
+- Automated: `cargo test --offline --locked --manifest-path rust/Cargo.toml --workspace` — exit 0; 15/15 `studio-core` integration tests passed. New coverage includes pause-suspends-and-resumes-continues, queued pause/resume requeue, lock contention + release, stale-lock reclaim, shutdown cleanup, and the prior 10 execution/recovery tests. CLI and UI compile; their crates have 0 tests.
+- Manual live-output check: `studio-cli submit ... powershell.exe ... --follow` printed `line0` through `line4` in real time and exited 0; `grep -q line4` succeeded. This verifies the streaming path, not interactive stdin.
+- Commands used:
+  - `cargo fmt --all`
+  - `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` — exit 0
+  - `cargo test --offline --locked --workspace` — exit 0, 14 passed
+  - `studio-cli submit ... --follow` — exit 0 with five observed output lines
+- Evidence limits: this is still not a live Hermes Full Access side-by-side run, not a live UI acceptance, not provider/network fault injection, and not proof of interactive stdin injection. Pause is Windows-only; Unix pause remains unsupported. The lock is single-host/local-store only. The stale-lock test uses a synthetic dead PID/start time; it does not simulate a hard power loss during lock write. The shutdown test uses `cmd /C ping` as a long-running child.

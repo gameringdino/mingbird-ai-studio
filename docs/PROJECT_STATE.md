@@ -10,5 +10,7 @@ Repository foundation only. All P0–P11 phases require reconciliation with actu
 ## P0 execution reliability slice (2026-12-17)
 - Added per-worker output caps, idle/stall timeout, wall-clock timeout, repetition detection, process-tree inspection/termination, persistent `ExecutionReceipt` history, and stale `running` reconciliation on `Core::open`.
 - Resume/retry now clears stale stdout/stderr/PID/last error while retaining prior attempts and receipts. `studio-cli` exposes `retry`.
-- Verified with the full workspace test suite: 8/8 core integration tests pass; CLI/Slint crates compile. See `docs/TEST_EVIDENCE.md` and `docs/P0_EXECUTION_RELIABILITY.md`.
-- Still open for P0: Full Access side-by-side parity, permission/path/symlink safeguards, interactive output/steering, pause suspension, application-lifecycle orphan prevention, provider/network fault injection, and the remaining P0.1–P0.5/P0.7 inventory/architecture work. This slice does not mark P0 complete.
+- Added Windows process-tree pause/resume (`NtSuspendProcess`/`NtResumeProcess`), queued pause/resume requeue, single-store PID+start-time lock with stale reclaim, and `Core::shutdown` that stops/drains active workers.
+- Added `RecoveryReport` and CLI `recover-all`/`shutdown`; `studio-cli follow` and `submit --follow` stream live stdout/stderr.
+- Verified with the full workspace test suite: 15/15 core integration tests pass; CLI/Slint crates compile; strict Clippy and formatting pass. See `docs/TEST_EVIDENCE.md` and `docs/P0_EXECUTION_RELIABILITY.md`.
+- Still open for P0: Full Access side-by-side parity, interactive stdin injection, permission/path/write-tool parity, provider/network fault injection, native Windows/Slint UI acceptance, and the remaining P0.1–P0.5/P0.7 inventory/architecture work. This slice does not mark P0 complete.

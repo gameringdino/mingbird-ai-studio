@@ -1,8 +1,8 @@
 use crate::execution::{run_with_control, CommandSpec};
-use crate::model::{Worker, WorkerSpec};
+use crate::model::{RecoveryReport, Worker, WorkerSpec};
 use crate::store::Store;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     process::Child,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -17,6 +17,7 @@ const POLL_MS: u64 = 50;
 struct Shared {
     child: Arc<Mutex<Option<Child>>>,
     cancel: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
 }
 
 struct Finished {
@@ -103,7 +104,7 @@ impl Manager {
             let data = self.store.data();
             let mut found = None;
             for id in self.queue.iter() {
-                let Some(w) = data.workers.iter().find(|w| &w.id == id) else {
+                let Some(w) = data.workers.iter().find(|w| w.id == *id) else {
                     continue;
                 };
                 if w.status != "queued" {
@@ -134,7 +135,7 @@ impl Manager {
                 .data()
                 .workers
                 .iter()
-                .find(|w| &w.id == &id)
+                .find(|w| w.id == id)
                 .unwrap()
                 .clone();
             (
@@ -144,6 +145,12 @@ impl Manager {
                         .max_output_bytes(w.max_output_bytes)
                         .idle_timeout_ms(w.idle_timeout_ms)
                         .repetition_threshold(w.repetition_threshold);
+                    if let Some(workspace) = &w.workspace {
+                        spec = spec.workspace(workspace.clone());
+                    }
+                    for root in &w.allowed_roots {
+                        spec = spec.allowed_root(root.clone());
+                    }
                     if let Some(cwd) = w.cwd.clone() {
                         spec = spec.cwd(cwd);
                     }
@@ -153,11 +160,13 @@ impl Manager {
             )
         };
         let cancel = Arc::new(AtomicBool::new(false));
+        let pause = Arc::new(AtomicBool::new(false));
         let slot = Arc::new(Mutex::new(None));
         let pid_slot = Arc::new(Mutex::new(None));
         let shared = Shared {
             child: slot.clone(),
             cancel: cancel.clone(),
+            pause: pause.clone(),
         };
         let tx = self.tx.clone();
         let started_at = crate::model::now();
@@ -165,7 +174,7 @@ impl Manager {
         thread_worker.started_at = Some(started_at);
         let pid_slot_for_thread = pid_slot.clone();
         let handle = thread::spawn(move || {
-            let result = run_with_control(&spec, cancel, slot, &pid_slot_for_thread);
+            let result = run_with_control(&spec, cancel, pause, slot, &pid_slot_for_thread);
             let mut worker = thread_worker;
             worker.status = if result.canceled {
                 "canceled".into()
@@ -244,18 +253,62 @@ impl Manager {
         Ok(true)
     }
 
+    pub fn pause(&mut self, id: &str) -> Result<String, String> {
+        let status = self
+            .store
+            .data()
+            .workers
+            .iter()
+            .find(|w| w.id == id)
+            .ok_or("worker not found")?
+            .status
+            .clone();
+        match status.as_str() {
+            "running" => {
+                let shared = self.running.get(id).ok_or("worker is not running")?;
+                shared.pause.store(true, Ordering::SeqCst);
+                if let Some(w) = self
+                    .store
+                    .data_mut()
+                    .workers
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                {
+                    w.status = "paused".into();
+                }
+                self.store.save()?;
+                Ok("paused".into())
+            }
+            "queued" => {
+                self.queue.retain(|x| x != id);
+                if let Some(w) = self
+                    .store
+                    .data_mut()
+                    .workers
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                {
+                    w.status = "paused".into();
+                }
+                self.store.save()?;
+                Ok("paused".into())
+            }
+            _ => Err(format!("worker is not pausable: {status}")),
+        }
+    }
+
     pub fn stop(&mut self, id: &str) -> Result<String, String> {
         let status = self
             .store
             .data()
             .workers
             .iter()
-            .find(|w| &w.id == id)
+            .find(|w| w.id == id)
             .ok_or("worker not found")?
             .status
             .clone();
         match status.as_str() {
-            "running" => {
+            "running" | "paused" => {
                 let pid = self
                     .store
                     .data()
@@ -264,6 +317,7 @@ impl Manager {
                     .find(|w| w.id == id)
                     .and_then(|w| w.pid);
                 if let Some(shared) = self.running.get(id) {
+                    shared.pause.store(false, Ordering::SeqCst);
                     shared.cancel.store(true, Ordering::SeqCst);
                     if let Some(pid) = pid {
                         let _ = crate::execution::terminate_tree(pid);
@@ -271,6 +325,8 @@ impl Manager {
                     if let Some(child) = shared.child.lock().unwrap().as_mut() {
                         let _ = child.kill();
                     }
+                } else {
+                    self.queue.retain(|x| x != id);
                 }
                 if let Some(w) = self
                     .store
@@ -312,10 +368,47 @@ impl Manager {
             .data()
             .workers
             .iter()
-            .find(|w| &w.id == id)
+            .find(|w| w.id == id)
             .ok_or("worker not found")?
             .status
             .clone();
+        if status == "paused" {
+            if self.running.contains_key(id) {
+                if let Some(shared) = self.running.get(id) {
+                    shared.pause.store(false, Ordering::SeqCst);
+                }
+                if let Some(w) = self
+                    .store
+                    .data_mut()
+                    .workers
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                {
+                    w.status = "running".into();
+                    w.canceled = false;
+                    w.ended_at = None;
+                }
+                self.store.save()?;
+                return Ok("resumed".into());
+            }
+            if let Some(w) = self
+                .store
+                .data_mut()
+                .workers
+                .iter_mut()
+                .find(|w| w.id == id)
+            {
+                w.status = "queued".into();
+                w.canceled = false;
+            }
+            if !self.order.iter().any(|x| x == id) {
+                self.order.push(id.into());
+            }
+            self.queue.push_back(id.into());
+            self.store.save()?;
+            self.pump()?;
+            return Ok("queued".into());
+        }
         if !matches!(status.as_str(), "canceled" | "failed" | "stopped") {
             return Err(format!("worker is not resumable: {status}"));
         }
@@ -352,21 +445,34 @@ impl Manager {
         Ok("queued".into())
     }
 
-    /// Reconcile workers left in a live state by a previous process. Their
-    /// outcome is uncertain, so they are recorded as interrupted and never
-    /// replayed; the caller must inspect the receipt before retrying.
-    pub fn reconcile_stale(&mut self) -> Result<usize, String> {
-        let mut count = 0;
+    /// Reconcile workers/turns left active by a previous process. Their outcome
+    /// is uncertain, so they are recorded as interrupted and never replayed;
+    /// any recorded process tree is terminated before the new owner proceeds.
+    pub fn recover_active(&mut self) -> Result<RecoveryReport, String> {
+        let mut report = RecoveryReport::default();
+        let active_statuses = ["queued", "running", "stopping", "paused"];
+        let active_turns: HashSet<String> = self
+            .store
+            .data()
+            .workers
+            .iter()
+            .filter(|w| active_statuses.contains(&w.status.as_str()))
+            .map(|w| w.turn_id.clone())
+            .collect();
+
         for worker in self.store.data_mut().workers.iter_mut() {
-            if !matches!(worker.status.as_str(), "running" | "stopping") {
+            if !active_statuses.contains(&worker.status.as_str()) {
                 continue;
+            }
+            if let Some(pid) = worker.pid {
+                let _ = crate::execution::terminate_tree(pid);
             }
             let attempt = worker.attempt;
             let pid = worker.pid;
             let created = worker.created_at;
             let started = worker.started_at.unwrap_or(created);
-            let error =
-                "stale worker from previous process; outcome uncertain; not replayed".to_string();
+            let error = "interrupted during application recovery; outcome uncertain; not replayed"
+                .to_string();
             worker.status = "interrupted".into();
             worker.canceled = true;
             worker.ended_at = Some(crate::model::now());
@@ -388,12 +494,44 @@ impl Manager {
                 repetition_detail: String::new(),
                 error: Some(error),
             });
-            count += 1;
+            report.interrupted_workers += 1;
         }
-        if count > 0 {
+
+        for turn in self.store.data_mut().turns.iter_mut() {
+            if active_turns.contains(&turn.id) && turn.status != "interrupted" {
+                turn.status = "interrupted".into();
+                turn.completed_at = Some(crate::model::now());
+                report.interrupted_turns += 1;
+            }
+        }
+
+        let blocked_sessions: HashSet<String> = self
+            .store
+            .data()
+            .turns
+            .iter()
+            .filter(|turn| turn.status == "interrupted")
+            .map(|turn| turn.session_id.clone())
+            .collect();
+        for session in self.store.data_mut().sessions.iter_mut() {
+            if blocked_sessions.contains(&session.id) && session.status != "blocked" {
+                session.status = "blocked".into();
+                report.blocked_sessions += 1;
+            }
+        }
+
+        if report.interrupted_workers > 0
+            || report.interrupted_turns > 0
+            || report.blocked_sessions > 0
+        {
             self.store.save()?;
         }
-        Ok(count)
+        Ok(report)
+    }
+
+    pub fn reconcile_stale(&mut self) -> Result<usize, String> {
+        let report = self.recover_active()?;
+        Ok(report.interrupted_workers)
     }
 
     pub fn retry(&mut self, id: &str) -> Result<String, String> {

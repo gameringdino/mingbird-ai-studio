@@ -1,6 +1,7 @@
+use crate::security::WorkspacePolicy;
 use std::{
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -19,6 +20,8 @@ pub struct CommandSpec {
     pub max_output_bytes: u64,
     pub idle_timeout_ms: u64,
     pub repetition_threshold: usize,
+    pub workspace: Option<PathBuf>,
+    pub allowed_roots: Vec<PathBuf>,
 }
 
 impl CommandSpec {
@@ -31,6 +34,8 @@ impl CommandSpec {
             max_output_bytes: 8 * 1024 * 1024,
             idle_timeout_ms: 0,
             repetition_threshold: 50,
+            workspace: None,
+            allowed_roots: Vec::new(),
         }
     }
 
@@ -41,6 +46,16 @@ impl CommandSpec {
 
     pub fn cwd(mut self, dir: impl Into<PathBuf>) -> Self {
         self.cwd = Some(dir.into());
+        self
+    }
+
+    pub fn workspace(mut self, root: impl Into<PathBuf>) -> Self {
+        self.workspace = Some(root.into());
+        self
+    }
+
+    pub fn allowed_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.allowed_roots.push(root.into());
         self
     }
 
@@ -228,16 +243,83 @@ pub fn terminate_tree(root: u32) -> std::io::Result<()> {
     if status.success() {
         Ok(())
     } else {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            format!("taskkill exited with {}", status.code().unwrap_or(-1)),
-        ))
+        Err(std::io::Error::other(format!(
+            "taskkill exited with {}",
+            status.code().unwrap_or(-1)
+        )))
     }
 }
 
+#[cfg(windows)]
+mod process_control {
+    use std::io;
+    use std::os::windows::raw::HANDLE;
+
+    const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
+    const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> HANDLE;
+        fn CloseHandle(hObject: HANDLE) -> i32;
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtSuspendProcess(processHandle: HANDLE) -> i32;
+        fn NtResumeProcess(processHandle: HANDLE) -> i32;
+    }
+
+    pub fn control_tree(root: u32, suspend: bool) -> io::Result<Vec<u32>> {
+        let tree = super::list_tree(root);
+        let mut failures = 0usize;
+        for pid in &tree {
+            // SAFETY: the handle is opened with process-suspend access and
+            // closed on every path; the PID is validated by OpenProcess.
+            let handle = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, *pid) };
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                failures += 1;
+                continue;
+            }
+            // SAFETY: handle is a valid process handle from OpenProcess and
+            // remains open until CloseHandle below.
+            let status = unsafe {
+                if suspend {
+                    NtSuspendProcess(handle)
+                } else {
+                    NtResumeProcess(handle)
+                }
+            };
+            // SAFETY: handle is valid and owned by this call.
+            let closed = unsafe { CloseHandle(handle) };
+            if status != 0 || closed == 0 {
+                failures += 1;
+            }
+        }
+        let action = if suspend { "suspend" } else { "resume" };
+        if failures == tree.len() {
+            Err(io::Error::other(format!(
+                "could not {action} process tree {root}"
+            )))
+        } else {
+            Ok(tree)
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn suspend_tree(root: u32) -> std::io::Result<Vec<u32>> {
+    process_control::control_tree(root, true)
+}
+
+#[cfg(windows)]
+pub fn resume_tree(root: u32) -> std::io::Result<Vec<u32>> {
+    process_control::control_tree(root, false)
+}
+
 #[cfg(unix)]
-fn list_tree(_root: u32) -> Vec<u32> {
-    Vec::new()
+fn list_tree(root: u32) -> Vec<u32> {
+    vec![root]
 }
 
 #[cfg(unix)]
@@ -254,6 +336,36 @@ pub fn terminate_tree(root: u32) -> std::io::Result<()> {
     }
 }
 
+#[cfg(unix)]
+pub fn suspend_tree(root: u32) -> std::io::Result<Vec<u32>> {
+    let status = Command::new("kill")
+        .args(["-STOP", &format!("-{root}")])
+        .status()?;
+    if status.success() {
+        Ok(vec![root])
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("kill -STOP exited with {}", status.code().unwrap_or(-1)),
+        ))
+    }
+}
+
+#[cfg(unix)]
+pub fn resume_tree(root: u32) -> std::io::Result<Vec<u32>> {
+    let status = Command::new("kill")
+        .args(["-CONT", &format!("-{root}")])
+        .status()?;
+    if status.success() {
+        Ok(vec![root])
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("kill -CONT exited with {}", status.code().unwrap_or(-1)),
+        ))
+    }
+}
+
 fn stop_tree(slot: &Arc<Mutex<Option<Child>>>, root: u32, tree: &mut Vec<u32>) {
     if tree.is_empty() {
         *tree = list_tree(root);
@@ -266,6 +378,7 @@ fn stop_tree(slot: &Arc<Mutex<Option<Child>>>, root: u32, tree: &mut Vec<u32>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_result(
     pid: u32,
     exit_code: Option<i32>,
@@ -297,6 +410,7 @@ fn make_result(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish(
     pid: u32,
     exit_code: Option<i32>,
@@ -328,18 +442,60 @@ fn finish(
     )
 }
 
+fn prepare_command(spec: &CommandSpec) -> Result<Command, String> {
+    let mut cmd = Command::new(&spec.program);
+    cmd.args(&spec.args);
+    let cwd: Option<PathBuf> = if let Some(root) = &spec.workspace {
+        let policy = WorkspacePolicy::new(root.clone())
+            .map_err(|e| format!("workspace authorization: {e}"))?;
+        match &spec.cwd {
+            Some(cwd) => Some(policy.validate_existing(Path::new(cwd))?),
+            None => Some(policy.validate_existing(root)?),
+        }
+    } else if !spec.allowed_roots.is_empty() {
+        let policy = WorkspacePolicy::with_roots(spec.allowed_roots.iter().cloned())
+            .map_err(|e| format!("workspace authorization: {e}"))?;
+        let cwd = spec
+            .cwd
+            .as_deref()
+            .ok_or("workspace authorization requires a working directory")?;
+        Some(policy.validate_existing(Path::new(cwd))?)
+    } else {
+        spec.cwd.clone()
+    };
+    if let Some(cwd) = cwd {
+        cmd.current_dir(cwd);
+    }
+    Ok(cmd)
+}
+
 pub fn run_with_control(
     spec: &CommandSpec,
     cancel: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
     slot: Arc<Mutex<Option<Child>>>,
     pid_slot: &Arc<Mutex<Option<u32>>>,
 ) -> ExecutionResult {
-    let mut cmd = Command::new(&spec.program);
-    cmd.args(&spec.args);
+    let mut cmd = match prepare_command(spec) {
+        Ok(cmd) => cmd,
+        Err(error) => {
+            return make_result(
+                0,
+                None,
+                String::new(),
+                String::new(),
+                false,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Some(error),
+                Vec::new(),
+            )
+        }
+    };
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    if let Some(cwd) = &spec.cwd {
-        cmd.current_dir(cwd);
-    }
     let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -386,6 +542,7 @@ pub fn run_with_control(
     let idle_timeout = Duration::from_millis(spec.idle_timeout_ms);
     let timeout = Duration::from_millis(spec.timeout_ms);
     let mut tree: Vec<u32> = Vec::new();
+    let mut paused = false;
 
     let status = loop {
         if cancel.load(Ordering::SeqCst) {
@@ -408,6 +565,15 @@ pub fn run_with_control(
             );
         }
 
+        if pause.load(Ordering::SeqCst) {
+            if !paused && suspend_tree(pid).is_ok() {
+                paused = true;
+            }
+        } else if paused {
+            let _ = resume_tree(pid);
+            paused = false;
+        }
+
         let mut action: Option<&str> = None;
         let mut wait_error: Option<String> = None;
         {
@@ -418,7 +584,10 @@ pub fn run_with_control(
                 Ok(None) => {
                     if start.elapsed() >= timeout {
                         action = Some("timeout");
-                    } else if idle_timeout > Duration::ZERO && progress.idle_for() >= idle_timeout {
+                    } else if !paused
+                        && idle_timeout > Duration::ZERO
+                        && progress.idle_for() >= idle_timeout
+                    {
                         action = Some("idle");
                     }
                 }
@@ -515,7 +684,8 @@ pub fn run_with_control(
 
 pub fn run(spec: &CommandSpec) -> ExecutionResult {
     let cancel = Arc::new(AtomicBool::new(false));
+    let pause = Arc::new(AtomicBool::new(false));
     let slot = Arc::new(Mutex::new(None));
     let pid_slot = Arc::new(Mutex::new(None));
-    run_with_control(spec, cancel, slot, &pid_slot)
+    run_with_control(spec, cancel, pause, slot, &pid_slot)
 }
