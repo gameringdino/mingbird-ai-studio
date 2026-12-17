@@ -23,7 +23,7 @@ This note records the native execution slice added for P0.6/P0.8. It is a workin
 
 ## Pause, single-instance locks, and lifecycle
 
-- Individual worker pause suspends the entire process tree on Windows through `NtSuspendProcess`; resume calls `NtResumeProcess`. Pausing a queued worker removes it from the admission queue; resuming a paused queued worker requeues it. A paused running worker preserves its PID and receipt history and resumes without re-executing.
+- Individual worker pause suspends the entire process tree on Windows through `NtSuspendProcess`; resume calls `NtResumeProcess`. Pausing a queued worker removes it from the admission queue; resuming a paused queued worker requeues it. A paused running worker preserves its PID and receipt history and resumes without re-executing. Time spent paused does not count toward the wall-clock budget, and the idle clock restarts on resume, so a long pause cannot make a worker time out or look idle.
 - `Core::open` takes an exclusive per-store lock keyed by process ID and creation time. A second live instance is rejected instead of racing the first; a stale lock from a dead process is reclaimed using the stored start time. This closes the prior "single application owner" assumption for local single-instance launches.
 - `Core::shutdown` stops active workers, drains the manager, and saves the store. Intentional shutdown therefore cannot leave child processes running.
 - `studio-cli submit --follow` and `studio-cli follow <store> <worker>` stream newly appended stdout/stderr while polling the manager, so live terminal output is observable without waiting for completion. This is read-only observation; interactive stdin injection is not exposed in the CLI/UI yet.

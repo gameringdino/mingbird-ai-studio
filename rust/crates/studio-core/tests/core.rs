@@ -1015,3 +1015,109 @@ fn running_worker_output_is_visible_before_it_finishes() {
     );
     assert!(worker.stdout.contains("line1"));
 }
+
+/// Submit `spec`, wait until it runs, pause it for `pause_for`, resume it,
+/// wait for it to finish, and return the finished worker.
+fn run_with_pause(
+    name: &str,
+    spec_for: impl FnOnce(&str) -> WorkerSpec,
+    pause_for: Duration,
+) -> studio_core::model::Worker {
+    let path = temp_store(name);
+    let mut core = Core::open(&path).unwrap();
+    let session = core
+        .create_session(name, temp_store("workspace").display().to_string())
+        .unwrap();
+    let turn = core.create_turn(&session.id, name).unwrap();
+    let id = core.submit_worker(&turn.id, spec_for(&turn.id)).unwrap();
+    for _ in 0..100 {
+        core.pump().unwrap();
+        let w = core.workers().into_iter().find(|w| w.id == id).unwrap();
+        if w.status == "running" && !w.stdout.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    core.pause_worker(&id).unwrap();
+    let paused_at = std::time::Instant::now();
+    let stdout_of = |core: &mut Core| {
+        core.pump().unwrap();
+        core.workers()
+            .into_iter()
+            .find(|w| w.id == id)
+            .unwrap()
+            .stdout
+    };
+    // Let the suspend take effect, then require silence for the rest.
+    std::thread::sleep(Duration::from_millis(300));
+    let at_pause = stdout_of(&mut core);
+    while paused_at.elapsed() < pause_for {
+        core.pump().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let at_resume = stdout_of(&mut core);
+    assert_eq!(at_pause, at_resume, "worker produced output while paused");
+    // Resuming must continue the same attempt. (If the worker had already
+    // been killed, resume would start a new attempt instead.)
+    assert_eq!(core.resume_worker(&id).unwrap(), "resumed");
+    assert!(core.wait_idle(Duration::from_secs(30)).unwrap());
+    let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+    assert_eq!(worker.attempts.len(), 1, "{:?}", worker.attempts);
+    worker
+}
+
+#[test]
+fn time_spent_paused_does_not_count_toward_the_wall_clock_budget() {
+    // About 2 s of real work under a 3.5 s budget, paused for 4 s.
+    let worker = run_with_pause(
+        "pause-budget",
+        |turn| {
+            let mut spec = WorkerSpec::new(
+                turn,
+                "short",
+                "powershell.exe",
+                vec![
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    "for ($i=0; $i -lt 4; $i++) { Write-Output tick$i; Start-Sleep -Milliseconds 500 }".into(),
+                ],
+            );
+            spec.timeout_ms = 3_500;
+            spec
+        },
+        Duration::from_secs(4),
+    );
+    assert_eq!(worker.status, "succeeded", "{:?}", worker.last_error);
+    assert!(!worker.timed_out);
+    assert!(worker.stdout.contains("tick3"));
+}
+
+#[test]
+fn a_long_pause_is_not_mistaken_for_an_idle_worker() {
+    // Prints every 500 ms (never idle while running) with a 1.5 s idle
+    // limit, then is paused for 3 s.
+    let worker = run_with_pause(
+        "pause-idle",
+        |turn| {
+            let mut spec = WorkerSpec::new(
+                turn,
+                "chatty",
+                "powershell.exe",
+                vec![
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    "for ($i=0; $i -lt 6; $i++) { Write-Output tick$i; Start-Sleep -Milliseconds 500 }".into(),
+                ],
+            );
+            spec.idle_timeout_ms = 1_500;
+            spec.timeout_ms = 20_000;
+            spec
+        },
+        Duration::from_secs(3),
+    );
+    assert_eq!(worker.status, "succeeded", "{:?}", worker.last_error);
+    assert!(!worker.idle_timeout);
+    assert!(worker.stdout.contains("tick5"));
+}

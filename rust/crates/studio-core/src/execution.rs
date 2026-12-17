@@ -113,6 +113,12 @@ impl Progress {
         self.last_activity_ms.store(now_ms(), Ordering::Relaxed);
     }
 
+    /// Restart the idle clock, e.g. after a pause, so time spent suspended
+    /// is not counted as silence.
+    fn touch(&self) {
+        self.last_activity_ms.store(now_ms(), Ordering::Relaxed);
+    }
+
     fn idle_for(&self) -> Duration {
         let last = self.last_activity_ms.load(Ordering::Relaxed);
         Duration::from_millis(now_ms().saturating_sub(last))
@@ -741,6 +747,11 @@ pub fn run_with_control(
     let timeout = Duration::from_millis(spec.timeout_ms);
     let mut tree: Vec<u32> = Vec::new();
     let mut paused = false;
+    // Time spent suspended does not count toward the wall-clock budget:
+    // the budget limits how long the worker runs, not how long the
+    // operator keeps it paused.
+    let mut paused_total = Duration::ZERO;
+    let mut paused_since: Option<Instant> = None;
 
     let status = loop {
         if cancel.load(Ordering::SeqCst) {
@@ -768,11 +779,21 @@ pub fn run_with_control(
         if pause.load(Ordering::SeqCst) {
             if !paused && suspend_tree(pid).is_ok() {
                 paused = true;
+                paused_since = Some(Instant::now());
             }
         } else if paused {
             let _ = resume_tree(pid);
             paused = false;
+            if let Some(since) = paused_since.take() {
+                paused_total += since.elapsed();
+            }
+            progress.touch();
         }
+        let active = start.elapsed().saturating_sub(paused_total).saturating_sub(
+            paused_since
+                .map(|since| since.elapsed())
+                .unwrap_or_default(),
+        );
 
         let mut action: Option<&str> = None;
         let mut wait_error: Option<String> = None;
@@ -782,7 +803,7 @@ pub fn run_with_control(
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => {
-                    if start.elapsed() >= timeout {
+                    if active >= timeout {
                         action = Some("timeout");
                     } else if !paused
                         && idle_timeout > Duration::ZERO

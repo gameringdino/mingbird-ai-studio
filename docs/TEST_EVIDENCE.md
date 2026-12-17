@@ -63,5 +63,13 @@ These findings are acceptance blockers for the CLI streaming/exit-code portion, 
 - Automated: `cargo fmt --all -- --check` exit 0; `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` exit 0; `cargo test --offline --locked --workspace` 22/22 core integration tests passed in three consecutive runs. New tests: recovery with a reused PID, with no recorded start time and with a matching process; 3 MB of output written just before exit; process-tree lookup under 500 ms; output visible while a worker runs.
 - Live streaming re-check (same scenario as the independent finding): PowerShell worker printing `line0`, `line1`, `line2` two seconds apart, then `exit 3`, run with `studio-cli submit ... --follow` and stdout redirected to a file. Observed in the file: `line0` at 1000 ms, `line0,line1` at 3000 ms, `line0,line1,line2` at 5000 ms. CLI exit code 3. Store lock removed afterwards.
 - Live exit-code re-check: worker `cmd /C "exit 3"` → CLI exit 3; `cmd /C "echo hi" --follow` → prints `hi`, exit 0.
-- Limitations: CI result for these commits is recorded on the PR, not here. Pause/resume does not yet pause the wall-clock and idle budgets; lock acquisition has known races; managed workers keep an open stdin pipe; Unix pause/stop is not implemented. P0 is not complete.
+- Limitations: CI result for these commits is recorded on the PR, not here. Lock acquisition has known races; managed workers keep an open stdin pipe; Unix pause/stop is not implemented. P0 is not complete.
 
+## P0 review fix: pause no longer consumes timeouts
+
+- Branch `feature/p0-merger`, the commit that adds this entry. Windows 11 local, Rust 1.100.1.
+- Change: the wall-clock budget counts only time the worker is not suspended, and the idle clock restarts when a worker resumes.
+- Before: a worker paused longer than its wall-clock budget was killed as timed out while paused, and `resume` then silently started a new attempt; a worker paused longer than its idle limit was killed as idle right after resuming.
+- Automated: two new tests. `time_spent_paused_does_not_count_toward_the_wall_clock_budget` (about 2 s of work, 3.5 s budget, paused 4 s) and `a_long_pause_is_not_mistaken_for_an_idle_worker` (output every 500 ms, 1.5 s idle limit, paused 3 s). Both check that no output appears while paused, that resume continues the same attempt, and that the worker succeeds. Both fail on the previous `execution.rs` and pass with the fix.
+- `cargo fmt --all -- --check` exit 0; `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` exit 0; `cargo test --offline --locked --workspace` 24/24 core integration tests passed in three consecutive runs.
+- Limitations: lock acquisition has known races; managed workers keep an open stdin pipe; Unix pause/stop is not implemented. P0 is not complete.
