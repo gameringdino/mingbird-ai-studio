@@ -23,12 +23,7 @@ fn line_count(path: &std::path::PathBuf) -> usize {
 /// as well: a fixed sleep can outrun the spawn on a loaded machine, and a read
 /// without a pump never sees the late update at all. Returns whether the
 /// status was reached.
-fn wait_for_worker_status(
-    core: &mut Core,
-    id: &str,
-    status: &str,
-    timeout: Duration,
-) -> bool {
+fn wait_for_worker_status(core: &mut Core, id: &str, status: &str, timeout: Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     loop {
         core.pump().unwrap();
@@ -811,8 +806,7 @@ fn orphan_a_running_worker(name: &str) -> (std::path::PathBuf, String, u32) {
         vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
-    let (pid, _started) =
-        wait_for_worker_pid_and_start(&mut core, &id, Duration::from_secs(30));
+    let (pid, _started) = wait_for_worker_pid_and_start(&mut core, &id, Duration::from_secs(30));
     drop(core);
     (path, id, pid)
 }
