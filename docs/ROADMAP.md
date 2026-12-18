@@ -2037,6 +2037,13 @@ Phone parity and design (owner decision, 2026-12-18):
 - It uses a clean chat layout: message list, bottom composer, side list of chats, light and dark.
 - Anything that would widen what a lost or stolen phone could do, such as approving requests, changing keys or deleting, needs the owner's explicit approval before it is built.
 
+Second Android app for Mingbird AI Studio (owner decision, 2026-12-18):
+
+- A separate app made for Mingbird AI Studio, installable alongside the current companion.
+- Written in Rust with a Slint interface, sharing the pairing protocol code with the desktop application.
+- One-time scan pairing, chat layout, visible thinking and tool activity, and no unlock step.
+- Not built until the Mingbird desktop application is finished. Until then, phone work happens only on the current companion for the legacy MiniMax application.
+
 ---
 
 # P11 — Final native migration and production release
