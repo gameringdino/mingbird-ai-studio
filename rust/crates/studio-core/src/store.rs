@@ -1,9 +1,9 @@
 use crate::model::AppData;
 use serde::{Deserialize, Serialize};
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -69,19 +69,23 @@ impl Store {
     }
 }
 
-/// Owns the per-store lock. Dropping it removes the lock only when this process
-/// created it; a stale lock left by a crashed process is reclaimed on open.
+/// Owns the per-store lock.
+///
+/// Ownership is decided by an OS-level exclusive lock on the lock file, not by
+/// the lock file's contents. The kernel grants that lock to one holder at a
+/// time and releases it automatically when the holder dies, so a lock left by
+/// a crashed process is reclaimed by the next opener without any bookkeeping.
+/// The file body records the owner's pid and start time for diagnostics and
+/// for recognising instances that predate this protocol.
+///
+/// The lock file is never deleted: as long as one stable file stays on disk
+/// every contender locks the same object, so the OS lock alone can decide who
+/// wins. Removing it would let a late contender lock a file that is no longer
+/// the one on disk while another process still holds it.
 pub struct LockGuard {
-    path: PathBuf,
-    owned: bool,
-}
-
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        if self.owned {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
+    /// Kept alive for the whole lifetime of the guard: the OS lock is released
+    /// when this handle is closed.
+    _file: File,
 }
 
 impl Store {
@@ -98,53 +102,67 @@ impl Store {
 }
 
 fn acquire_lock(lock_path: &Path) -> Result<LockGuard, String> {
-    for _ in 0..3 {
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(lock_path)
-        {
-            Ok(mut file) => {
-                let pid = std::process::id();
-                let started = process_creation_time();
-                if let Err(error) = writeln!(file, "{pid}\n{started}\n") {
-                    let _ = fs::remove_file(lock_path);
-                    return Err(format!(
-                        "cannot write lock {}: {error}",
-                        lock_path.display()
-                    ));
-                }
-                let _ = file.sync_all();
-                drop(file);
-                return Ok(LockGuard {
-                    path: lock_path.to_path_buf(),
-                    owned: true,
-                });
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let content = fs::read_to_string(lock_path).ok();
-                let alive = content
-                    .as_deref()
-                    .and_then(parse_lock)
-                    .map(|(pid, started)| process_matches(pid, started))
-                    .unwrap_or(false);
-                if alive {
-                    return Err(format!(
-                        "another instance holds lock {}",
-                        lock_path.display()
-                    ));
-                }
-                let _ = fs::remove_file(lock_path);
-            }
-            Err(error) => {
-                return Err(format!(
-                    "cannot create lock {}: {error}",
-                    lock_path.display()
-                ))
-            }
+    // The lock file is opened, never created exclusively and never deleted, so
+    // every contender works on the same file object.
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)
+        .map_err(|error| format!("cannot open lock {}: {error}", lock_path.display()))?;
+
+    // The OS lock is the arbiter. It is granted to exactly one holder, it is
+    // granted to a second handle in the same process as well, and the kernel
+    // releases it when the holder dies. Nothing has to be guessed from the
+    // file contents, so a lock that is still being written can never be
+    // mistaken for a stale one.
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(format!(
+                "another instance holds lock {}",
+                lock_path.display()
+            ));
+        }
+        Err(error) => {
+            return Err(format!("cannot lock {}: {error:?}", lock_path.display()));
         }
     }
-    Err(format!("could not acquire lock {}", lock_path.display()))
+
+    // The OS lock is ours. A recorded owner that is still alive but does not
+    // hold the OS lock belongs to an instance that predates this protocol;
+    // honour it instead of running beside it.
+    if let Some((pid, started)) = read_lock_owner(&mut file) {
+        if pid != std::process::id() && process_matches(pid, started) {
+            return Err(format!(
+                "another instance (pid {pid}) holds lock {}",
+                lock_path.display()
+            ));
+        }
+    }
+
+    // Record this instance as the owner while the lock is held.
+    let pid = std::process::id();
+    let started = process_creation_time();
+    file.set_len(0)
+        .map_err(|error| format!("cannot truncate lock {}: {error}", lock_path.display()))?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| format!("cannot rewind lock {}: {error}", lock_path.display()))?;
+    write!(file, "{pid}\n{started}\n")
+        .map_err(|error| format!("cannot write lock {}: {error}", lock_path.display()))?;
+    file.sync_all()
+        .map_err(|error| format!("cannot sync lock {}: {error}", lock_path.display()))?;
+
+    Ok(LockGuard { _file: file })
+}
+
+/// Reads the owner recorded in the lock file, if it holds a complete record.
+fn read_lock_owner(file: &mut File) -> Option<(u32, u64)> {
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).ok()?;
+    parse_lock(&text)
 }
 
 fn parse_lock(content: &str) -> Option<(u32, u64)> {
