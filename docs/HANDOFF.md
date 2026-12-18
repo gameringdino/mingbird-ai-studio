@@ -58,11 +58,10 @@ argument, nothing about any machine is hardcoded, and the tool only reads.
 - The **39 drifted MiniMax contracts** are re-confirmed one by one when their
   phase starts; the list is in `docs/LEGACY_BASELINE.md` section 3.2.
 - **P0.2 is the next phase** and nothing blocks starting it.
-- Four items need the owner's sign-off, listed in
+- Three items need the owner's sign-off, listed in
   `docs/IMPLEMENTATION_PLAN.md` section 8: which host is primary once the app
-  is unified, closing the master's "evaluate Tauri" line, pinning the actual
-  Hermes behavioural reference before P0.3 acceptance, and confirming the
-  project's own license.
+  is unified, closing the master's "evaluate Tauri" line, and pinning the
+  actual Hermes behavioural reference before P0.3 acceptance.
 - The native crates declare `license = "MIT OR Apache-2.0"`, but the license
   files sit at the repository root. If a crate is ever published to crates.io,
   the files have to be copied into that crate directory or `license-file` has

@@ -4,7 +4,7 @@ Issue: #13 (P0.1 — Merger inventory). Roadmap: [P0.1](ROADMAP.md#p01--merger-i
 
 Status: the three previous roadmaps are reconciled into one plan, the target
 stack is fixed as native Rust with a Slint desktop UI, and the module map is
-carried over from the two disposition tables. Four items still need the owner's
+carried over from the two disposition tables. Three items still need the owner's
 sign-off; they are listed in section 8 and none of them blocks starting P0.2.
 
 ## 1. What this plan is
@@ -187,7 +187,6 @@ None of these blocks starting P0.2.
 | 8.1 | Which host is primary once Mingbird AI Studio is unified | `PLATFORM_ROLES.md` (2026-11-20) makes Linux primary and Windows the game specialist. A single unified app sits awkwardly with that split, and training plus ROCm/HIP and Unsloth work is Linux-shaped while the Windows specialties are not | Keep both roles inside one app, keep the Windows training-host question open until P6, and re-ask the owner before P6 starts |
 | 8.2 | Closing the "evaluate Tauri" line in the master roadmap | The master roadmap is the owner's document | Approve the note added in P0.2, then close the line |
 | 8.3 | The actual Hermes behavioural reference | Still an open input; the Full Access parity target in P0.3 is defined by behaviour that has not been pinned | Treat the Hermes reference as a P0.3 entry criterion and pin it before P0.3 acceptance |
-| 8.4 | The project's own license | Now decided as MIT OR Apache-2.0 (ADR-011); the legacy GPL-3.0 text is gone | Nothing further; recorded for completeness |
 
 ## 9. Evidence and reproduction
 

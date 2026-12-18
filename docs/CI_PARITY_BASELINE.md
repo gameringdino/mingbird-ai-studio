@@ -26,10 +26,14 @@ disappears looks the same as a test that was never there.
 |---|---|
 | Baseline commit | `77ee7d04307b8532b455f00e011f3de6dbfb9e6e9abf5d843e57add4aff44fd4` (`fix(studio-core): correct the comment about the OS lock`) |
 | Branch | `feature/p0-merger` at `origin`; this branch, `feature/p0.1-inventory`, is based on exactly this commit |
-| Rust tree | **unchanged since the baseline** — the commits after it are documentation and audit tooling only |
+| Rust tree | **changed since the baseline in one respect only**: commit `24797ce` added `license = "MIT OR Apache-2.0"` to `studio-core`, `studio-cli` and `studio-ui`. No Rust source file, no test and no dependency changed. |
 
-The baseline is therefore valid for this branch: the code that CI verified at
-`77ee7d0` is the code that is in the tree now.
+The hosted runs verified the tree at `77ee7d0`, **not** this branch's tree.
+The difference is those three added `license` lines in the crate manifests:
+they change no code, no dependency and no test. The local baseline in
+section 4 was measured on this branch's tree, and the hosted run that covers
+this branch's tree does not exist yet, because the branch has not been
+pushed.
 
 ## 3. The three commands
 

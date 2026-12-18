@@ -76,9 +76,9 @@ These findings are acceptance blockers for the CLI streaming/exit-code portion, 
 
 ### 2026-12-17/18 — P0.1 merger inventory (issue #13)
 
-- Task: issue #13, P0.1 merger inventory. Branch `feature/p0.1-inventory`, worktree `C:\AI\Projects\Mingbird-AI-Studio-Merger\p01-inventory`, based on `origin/feature/p0-merger` at `77ee7d0`. Commits `33b9e67`, `de9cea2`, `4cc09ff`, `5302e5c`, `b294b3c`, `edb1cf5`, `24797ce`, `49096b6`, `719e8a0`, `9be55d4`. Local commits only: nothing pushed, merged, commented on an issue, or closed.
+- Task: issue #13, P0.1 merger inventory. Branch `feature/p0.1-inventory`, worktree `C:\AI\Projects\Mingbird-AI-Studio-Merger\p01-inventory`, based on `origin/feature/p0-merger` at `77ee7d0`. Commits `33b9e67`, `de9cea2`, `4cc09ff`, `5302e5c`, `b294b3c`, `edb1cf5`, `24797ce`, `49096b6`, `719e8a0`, `9be55d4`, `eeca061`, `13f6a35`, and the commit that adds this entry. Local commits only: nothing pushed, merged, commented on an issue, or closed.
 - Environment: Windows 11 local; `cargo 1.100.0 (3acc79c0c 2026-11-05)`; Python 3.12; Rust dependencies cached (one network fetch was needed for `cargo metadata` to resolve crates that were not in the local registry cache); no provider or paid sessions; no production data; no live application was started, modified or queried.
-- Implemented (documentation and tooling only, **no native feature code changed**): the legacy baseline, the bridge import map, the license and secret audit, the audit tool `tools/p01_audit.py`, the unified implementation plan, the backup and rollback paths, the CI parity baseline, the refreshed handoff, and the relicense to MIT OR Apache-2.0.
+- Implemented (documentation and tooling only; **no native feature code changed** — the only change under `rust/` is the `license = "MIT OR Apache-2.0"` line added to the three crate manifests in `24797ce`): the legacy baseline, the bridge import map, the license and secret audit, the audit tool `tools/p01_audit.py`, the unified implementation plan, the backup and rollback paths, the CI parity baseline, the refreshed handoff, and the relicense to MIT OR Apache-2.0.
 - Automated:
   - `cargo fmt --all -- --check` — exit 0.
   - `cargo clippy --offline --locked --workspace --all-targets -- -D warnings` — exit 0, 54.41s.
