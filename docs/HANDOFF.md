@@ -33,6 +33,10 @@ The commits, in order:
 | `d4e9dfa` | Refreshes the legacy baseline to the live 1.0.60 tree |
 | `d85d0af` | Records the phone-pairing design and updates the module counts |
 | `98f7529` | Makes the studio-core waits condition-based instead of fixed |
+| `ea0dea0` | Claude's `cargo fmt` over the core tests |
+| `1a9dc70` | Records the phone parity work and the newer commits in this handoff |
+| `a18afac` | Measures the idle timeout with a silent worker, not PowerShell |
+| `0f8d76a` | Records that a chat never locks after a stop or an error |
 
 ## What to read first
 
@@ -61,6 +65,13 @@ argument, nothing about any machine is hardcoded, and the tool only reads.
 - **No legacy Python module is ever vendored into the shipped tree.** 112 of
   the 113 reference copies carry no license metadata at all.
 - **No module is retired before its parity fixture passes** (ADR-009).
+- **A chat never locks.** After a stop or an error the chat stays usable and the
+  next message just sends; the app ends its own process tree and settles the
+  state by itself, replays nothing, and says in one short note what stopped and
+  what changed. The legacy blocked state and its "Check interruption recovery"
+  step are not ported, and the new app has no unlock step, so the phone client
+  must not offer one either. Written up in `docs/IMPLEMENTATION_PLAN.md` 7.4,
+  with the P0.5 acceptance list.
 
 ## What is still open
 
