@@ -279,13 +279,8 @@ fn idle_timeout_is_an_actionable_execution_failure() {
     let spec = WorkerSpec::new(
         &turn.id,
         "silent",
-        "powershell.exe",
-        vec![
-            "-NoProfile".into(),
-            "-NonInteractive".into(),
-            "-Command".into(),
-            "Start-Sleep -Seconds 5".into(),
-        ],
+        "cmd",
+        vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
     );
     let mut spec = spec;
     spec.idle_timeout_ms = 300;
