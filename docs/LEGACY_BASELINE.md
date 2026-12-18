@@ -26,6 +26,12 @@ phase that owns it starts. This is the rule `docs/MERGER_INVENTORY.md` already
 states ("each should be confirmed when its phase starts"), now applied with
 measured evidence rather than assumed.
 
+**Decision (reviewed 2026-12-17):** the drifted modules stay a separate open
+list. Their entries are not rewritten in place, because a disposition written
+against an older source would silently become the new "confirmed" contract.
+Each one is re-confirmed when its own phase starts, and the list in section 3.2
+is the checklist for that.
+
 ## 2. Active legacy application versions
 
 ### 2.1 MiniMax Studio Next — the active application
