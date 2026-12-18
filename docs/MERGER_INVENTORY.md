@@ -9,9 +9,18 @@ and what exists natively today. It was built from the modules' own docstrings,
 public symbols and imports (AST only; no legacy code was run). No legacy code,
 runtime state, logs or private paths are included here.
 
-**Not covered by this document** (still open on #13): confirming the active
-legacy versions and exact behavioral contracts, the release license and secret
-audit, and the backup/rollback and handoff procedure.
+**Not covered by this document** (still open on #13): the release license and
+secret audit, and the backup/rollback and handoff procedure. The two items
+that were open here have moved:
+
+- Confirming the active legacy versions and exact behavioural contracts is now
+  recorded in [`docs/LEGACY_BASELINE.md`](LEGACY_BASELINE.md).
+- The MiniMax modules that the bridge imports but that were never staged are
+  now mapped in [`docs/MINIMAX_BRIDGE_IMPORTS.md`](MINIMAX_BRIDGE_IMPORTS.md).
+  The 67-module list quoted in section "Missing functionality" below was
+  derived from a 708-line bridge; the live bridge is 1007 lines and its import
+  set changed. **That list is superseded — treat it as a historical record,
+  not as the current contract.**
 
 ## Dispositions
 
