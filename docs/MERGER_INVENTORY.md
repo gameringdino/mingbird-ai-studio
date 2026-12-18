@@ -53,7 +53,7 @@ cluster becomes one native implementation; the legacy modules together are its s
 | Capability | Mingbird | MiniMax | Native today | Target |
 |---|---|---|---|---|
 | Worker execution and lifecycle | `worker`, `phase2`, `controller` | `cancel_runtime`, `worker_assignment`, worker `*_runtime` pins | `execution`, `manager` (queue of 3, dependencies, stop/resume; pause in PR #110) | Worker management, P0.4 |
-| Interrupted-turn recovery | `resume_reconciliation` | `crash_recovery`, `timeout_recovery`, `worker_batch` / `worker_context` / `worker_independent` | `recover_active`, `recover_session` (no replay) | Recovery, P0.5 |
+| Interrupted-turn recovery | `resume_reconciliation` | `crash_recovery`, `timeout_recovery`, `worker_batch` / `worker_context` / `worker_independent` | `recover_active`, `recover_session` (no replay; **the chat never locks** — the legacy blocked state is not carried over, IMPLEMENTATION_PLAN 7.4) | Recovery, P0.5 |
 | Single-instance locking and admission | `portable_lock` | `admission_broker`, `admission_preflight`, `execution_gate` | Store lock (PR #110) | Application lifecycle, P0.7; model admission, P3.11 |
 | Command approval and sandboxing | `native_sandbox`, `sandbox`, `permission_panel` | `approved_shell`, `development_shell_v3`, `workspace_file_delete` | `WorkspacePolicy` path checks (PR #110) | Permissions, P0.3 |
 | Execution budgets | — | `execution_budget_runtime` | Output, wall-clock and idle budgets (PR #110) | Execution, P0.6 |
@@ -157,7 +157,7 @@ contract:
 | `redesign_shell` | Qt grouped navigation shell | Replace | Slint UI | P10.1 | Missing |  |
 | `release_readiness` | Release gate built from local evidence | Port | Acceptance suite | P9.1, P11.5 | Missing | MiniMax *_runtime gates |
 | `research_capture` | Owner-reviewed web research with provenance | Port | Tools | P4.6 | Missing |  |
-| `resume_reconciliation` | Crash-safe recovery of unfinished tool calls | Port | Recovery | P0.5 | Partial | crash_recovery, timeout_recovery, native recover_active |
+| `resume_reconciliation` | Crash-safe recovery of unfinished tool calls; **not** the legacy blocked state or its recovery step | Port | Recovery | P0.5 | Partial | crash_recovery, timeout_recovery, native recover_active |
 | `retrieval_fusion` | Source-aware reranking for memory search | Port | Memory | P5.2 | Missing | project_memory |
 | `runtime_metrics` | Host and owned-model process metrics | Port | Diagnostics | P5.10, P9.5 | Missing | efficiency_analytics |
 | `sandbox` | Network-isolated verification sandbox | Port | Permissions | P0.3 | Missing | native_sandbox |
@@ -192,7 +192,7 @@ contract:
 | `context_capacity` | Per-thread context size selection | Port | Context | P5.3 | Missing | context_budget |
 | `context_usage` | Per-turn provider usage evidence | Port | Context | P5.1 | Missing | local_tokenization |
 | `continuation_capsule` | Reviewable continuation draft | Port | Conversations | P1.2, P5.3 | Missing | chat_archive |
-| `crash_recovery` | Exact crash recovery with no replay | Port | Recovery | P0.5 | Partial | resume_reconciliation, native recover_active |
+| `crash_recovery` | Exact crash recovery with no replay; **not** the legacy blocked state or its recovery step | Port | Recovery | P0.5 | Partial | resume_reconciliation, native recover_active |
 | `development_shell_v3` | Project-authorized developer commands | Port | Permissions + Execution | P0.3 | Missing | approved_shell |
 | `efficiency_analytics` | Bounded analytics of measured evidence | Port | Diagnostics | P5.10 | Missing | runtime_metrics |
 | `efficiency_policy` | Per-call usage statistics | Port | Context | P5.1 | Missing | context_usage |
@@ -210,7 +210,7 @@ contract:
 | `test_worker_coordination_149_live` | Live worker dependency/conflict test | Fixture | Acceptance suite | P0.4 | Partial | native queue test |
 | `test_worker_followup_149_live` | Live worker follow-up test | Fixture | Acceptance suite | P0.4 | n/a |  |
 | `test_worker_isolation_148_live` | Live stop/resume of one of three workers | Fixture | Acceptance suite | P0.4 | Partial | native stop/resume test |
-| `timeout_recovery` | New instruction after a proven timeout; no replay | Port | Recovery | P0.5 | Partial | native recover_session |
+| `timeout_recovery` | New instruction after a proven timeout; no replay; **not** the legacy blocked state or its recovery step | Port | Recovery | P0.5 | Partial | native recover_session |
 | `wireless_pairing` | Private Tailscale pairing transport | Port | Remote | P8.3 | Missing |  |
 | `worker_assignment` | Reads a worker's original assignment | Port | Worker management | P0.4 | Missing |  |
 | `worker_batch` | Operator recovery of a settled worker (batch) | Merge | Recovery | P0.4, P0.5 | Partial | worker_context, worker_independent |

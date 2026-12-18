@@ -93,7 +93,7 @@ and are not part of the Studio Next tree.
 | Runtime health | `native_terminal`, `chief_runtime_health`, `native_inspector` | Merge into one read-only diagnostics service |
 | Context continuity | `context_runner`, `ptc_context`, `ptc_extended`, `phase4_context`, `context_tax` | Merge into the native context service (P5) |
 | Efficiency | `advanced_efficiency`, `efficiency_evidence`, `efficiency_policy` (staged) | Merge into the native diagnostics service (P5.10) |
-| Worker recovery | `worker_recovery`, `worker_delivery_recovery`, `terminated_recovery`, `terminated_orphan_recovery`, `desktop_recovery` | Merge into the native recovery service (P0.5) |
+| Worker recovery | `worker_recovery`, `worker_delivery_recovery`, `terminated_recovery`, `terminated_orphan_recovery`, `desktop_recovery` | Merge into the native recovery service (P0.5); the chat never locks, so the legacy blocked state and its recovery step are not carried over (IMPLEMENTATION_PLAN 7.4) |
 | MCP | `managed_mcp`, `mcp_discovery_hints`, `studio_tools` (CLI) | Merge into the native tools service (P4.4/P4.5) |
 | Quota | `quota_status`, `quota_observations` | Merge into the native provider service (P3.12) |
 | Project memory | `project_continuity`, `project_efficiency_notes` | Merge into the native memory service (P5.2) |

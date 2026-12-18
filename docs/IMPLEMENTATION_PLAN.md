@@ -204,6 +204,38 @@ pairing service (P8.3) — three legacy modules, one native service.
 This is a behavioural reference for the mobile phase, not a verification claim:
 no legacy code was run here.
 
+### 7.4 A chat never locks (P0.5)
+
+The user's requirement, from the GitHub issue: **a chat must never lock** when
+the user stops a turn or something goes wrong. The old app's blocked state and
+its "Check interruption recovery" step are **not ported** — the user finds
+them unintuitive.
+
+The behaviour the new app owes:
+
+- the chat stays usable, and the next message just sends;
+- the app itself makes sure the stopped run is really over — it ends its own
+  process tree and settles the state — without asking the user for anything;
+- nothing is replayed automatically;
+- a short note says the turn stopped partway, and what changed.
+
+So the legacy modules that lock are not ported as they stand. What is ported
+is the *mechanism* — no replay of completed side effects, and the recovery
+happening without the user — not the lock. The affected legacy modules are
+marked "not carried over" in `docs/MERGER_INVENTORY.md`.
+
+The same rule holds for the phone: there is no unlock step against the new
+app, so the phone client never offers one either.
+
+**Acceptance for P0.5**
+
+| # | Criterion | How it is checked |
+|---|---|---|
+| 7.4.1 | Stopping a turn leaves the chat sendable | a fixture stops a turn mid-run and sends the next message, with no unlock step in between |
+| 7.4.2 | The stopped run is really over | the fixture asserts the process tree is gone and the state is settled, with no user action |
+| 7.4.3 | Nothing is replayed | the fixture asserts no completed side effect runs a second time |
+| 7.4.4 | The user is told briefly | the fixture asserts one short note naming what stopped and what changed, and no blocked state |
+
 ## 8. Open items for sign-off
 
 None of these blocks starting P0.2.
