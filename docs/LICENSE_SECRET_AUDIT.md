@@ -12,8 +12,8 @@ are still open and are listed in section 5; neither is a technical blocker.
 | Target | What was audited |
 |---|---|
 | `rust/Cargo.lock` (committed) | every package in the release dependency graph, with its declared license |
-| Repository working tree | 156 files — the native Rust/Slint sources, the repository docs and the audit tool. Build, cache and version-control output is excluded: it is regenerated from the tree, never committed, and it carries the producing machine's absolute paths, so scanning it would report false positives |
-| Staged legacy reference copies | all 113 staged Python reference modules (72 Mingbird, 41 MiniMax) |
+| Repository working tree | **43 text files** — the native Rust/Slint sources, the repository docs and the audit tool. The repository tracks 47 files in total; the four the scanner does not read (`.gitattributes`, `.gitignore`, `LICENSE-APACHE`, `LICENSE-MIT`) have no suffix in the scanned set. Build, cache and version-control output is excluded: it is regenerated from the tree, never committed, and it carries the producing machine's absolute paths, so scanning it would report false positives |
+| Staged legacy reference copies | **113 files** — all the staged Python reference modules (72 Mingbird, 41 MiniMax) |
 
 Method: `cargo metadata` for the dependency graph (the same method the earlier
 audit used, so the two results are comparable), and a regex pattern scan for
@@ -154,11 +154,12 @@ Eleven rules cover credential material and private data:
 | `mail-address` | e-mail addresses |
 | `private-state-path` | the native runtime-state database path |
 
-Result over 156 files:
+Result over 156 files — 43 in the repository working tree and 113 in the
+staged reference copies:
 
 | Measure | Value |
 |---|---|
-| Files scanned | 156 |
+| Files scanned | 156 (43 repository + 113 reference copies) |
 | Matches requiring action | **0** |
 | Matches classified as placeholders | **0** |
 | Rules verified to fire on synthetic samples | **11 / 11** |
