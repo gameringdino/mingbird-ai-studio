@@ -206,7 +206,7 @@ no legacy code was run here.
 
 ### 7.4 A chat never locks (P0.5)
 
-The user's requirement, from the GitHub issue: **a chat must never lock** when
+The owner's requirement (2026-12-18, also in roadmap PR #112): **a chat must never lock** when
 the user stops a turn or something goes wrong. The old app's blocked state and
 its "Check interruption recovery" step are **not ported** — the user finds
 them unintuitive.

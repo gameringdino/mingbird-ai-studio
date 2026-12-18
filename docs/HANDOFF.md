@@ -92,7 +92,7 @@ argument, nothing about any machine is hardcoded, and the tool only reads.
 
 ## The phone app (P8)
 
-Claude asked for the phone app to reach full parity with the PC app. The plan
+The owner asked for the phone app to reach full parity with the PC app. The plan
 is `C:\AI\Projects\MiniMax-Studio-Mobile\docs\PARITY.md`: 21 feature rows, what
 the phone has today, what each side needs, 13 slices in order, and the seven
 items that need the user's explicit yes before they are built (approving a
@@ -107,6 +107,7 @@ lets the phone page back through a chat, `80559a2` lets the phone revoke its
 own pairing. The phone-side Java for both is edited but **not built** — this
 machine has no Gradle and no Android SDK — so it stays unverified on a device
 until it is built where those exist.
+Claude's review did not approve either slice; fixes are outstanding.
 
 ## Standing rules
 
