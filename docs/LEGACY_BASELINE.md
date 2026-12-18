@@ -6,7 +6,8 @@ Status: MiniMax Studio Next confirmed as the active application, with its live
 source and provenance chain pinned. Mingbird Windows confirmed as the active
 Windows candidate, with all 72 of its staged module contracts byte-confirmed
 against the live source. 39 of the 41 staged MiniMax contracts are stale after
-the 2026-12-17 cleanup and 1.0.59 release and are listed below as open.
+the 2026-12-17 cleanup and are listed below as open; that set was re-measured
+against the live 1.0.60 tree on 2026-12-18 and is unchanged.
 
 Method: AST-only static reads of the live sources. No legacy code was imported,
 executed or otherwise run; no live file was modified; no runtime state, model
@@ -39,15 +40,15 @@ is the checklist for that.
 | Property | Value |
 |---|---|
 | Live source root | `C:\AI\Projects\MiniMax-Studio-Next` |
-| Declared version (`package.json`) | `1.0.59`, name `minimax-studio-next` |
-| Live layout | flat — 376 root `.py` modules, plus `src/`, `src-tauri/`, `rust/`, `dist/`, `releases/`, `state/`, `backups/` and many dated candidate trees |
+| Declared version (`package.json`) | `1.0.60`, name `minimax-studio-next` |
+| Live layout | flat — 379 root `.py` modules, plus `src/`, `src-tauri/`, `rust/`, `dist/`, `releases/`, `state/`, `backups/` and many dated candidate trees |
 | Git metadata in the live root | none |
 | Authoritative working copy | `C:\AI\Projects\MiniMax-Studio-Next-work` — Git branch `master`, clean tree |
-| Working copy HEAD | `ab2a159` "fix: children of the bridge no longer inherit the request pipe" |
+| Working copy HEAD | `bc347c9` "release: 1.0.60" |
 | Working copy baseline | `a1b7566` (pre-merge baseline recorded in the local handoff) |
 | Companion CLI source root | `C:\AI\Projects\MiniMax-CLI-Studio` — the 12 modules the Studio loads from the CLI project |
-| Installed release | `C:\AI\Apps\MiniMax-Studio-Next\1.0.59`, built and installed 2026-12-17 22:04 |
-| Previous installed release | `1.0.58` (2026-12-07) — retained, never overwritten |
+| Installed release | `C:\AI\Apps\MiniMax-Studio-Next\1.0.60`, built and installed 2026-12-18 04:45 |
+| Previous installed release | `1.0.59` (2026-12-17 22:04) — retained, never overwritten |
 
 **Provenance chain.** The live tree has no version control, so provenance is
 reconstructed from the working copy and the deployment receipts, and every live
@@ -56,12 +57,20 @@ source, newest first:
 
 | Commit | Meaning | Live status |
 |---|---|---|
+| `bc347c9` | release: 1.0.60 | live |
+| `eb4961d` | pair a phone once by scanning a code, over Tailscale HTTPS | live |
+| `524d232` | move the pairing setup page off port 8443, which another service uses | live |
+| `1f325d2` | show .github, .gitignore and .gitattributes under Changes | live |
+| `339d273` | list files written outside the workspace under Changes | live |
 | `ab2a159` | bridge children no longer inherit the request pipe | live |
 | `32914ae` | release: version 1.0.59 | live |
 | `c840383` | write filter reads a named path and a piped input as content | live |
 | `11dde01` | a pin that protects an executable cannot be swapped by the environment | live |
 | `4b7e904` | write the pending transcript change when the window has passed | live |
 | `cf1eee6` | let the recovery of an uncertain reservation fire for a real run | live |
+
+Test-only commits in between are omitted, as before: the chain records the
+behavioural changes that produced the live tree, not the whole history.
 
 Two deliberate deviations from the working copy are recorded in the local
 handoff and must not be "corrected" by a blind sync: `native_worker_shell_entry.py`
@@ -132,8 +141,8 @@ Two of these drifts are deliberate and reviewed, not regressions:
 ### 3.3 The static contract inventory is also stale
 
 `legacy-static-contract-inventory.json` was taken against a live MiniMax root
-of **359** files, all parsed. The live root now holds **376** root `.py`
-modules, so 17 modules are new and the inventory predates the cleanup. It
+of **359** files, all parsed. The live root now holds **379** root `.py`
+modules, so 20 modules are new and the inventory predates the cleanup. It
 remains accurate for Mingbird (72 files, 72 parsed). It must be regenerated
 before it is used as a specification for MiniMax behavior.
 
@@ -144,27 +153,31 @@ invalidates the corresponding claim until re-measured.
 
 | File | SHA-256 |
 |---|---|
-| `bridge.py` | `119433B14E9BD5109415CAEDF6405D3FA8BEC29282FA1FFDF4C24FC892C73260` |
+| `bridge.py` | `1F61B2A13BD000ADE7B29B7FFDDC6F2C8035301D886E64FE24E868EF033B47DA` |
 | `event_dispatch.py` | `C7055F13BA6F04CA57FB2887BD85B1068409F42B17327AA70E228D0C71CDB3CB` |
 | `development_command_catalog.py` | `C68CA5580BB045E1BBD1D9A87EFDD4D4963C8FC50F9ABDD7E98B4236D0B35F36` |
 | `development_command_catalog_v3.py` | `E8F218D6690147B0D60796E0F6521A300831B4101BED5927E21CA64ECD3EF033` |
 | `native_full_access.py` | `C908BE0B697DD74AD1FEF6F040AD01CB8B363397EDB91259E210A5748567673D` |
 
-The live `bridge.py` is **1007 lines** and imports **75** local modules; the
+The live `bridge.py` is **1023 lines** and imports **76** local modules; the
 staged copy this issue was written against was 708 lines. The bridge import
 set is therefore re-derived from the live source in
 [`docs/MINIMAX_BRIDGE_IMPORTS.md`](MINIMAX_BRIDGE_IMPORTS.md), which supersedes
 the 67-module list previously quoted in `docs/MERGER_INVENTORY.md`.
 
+Re-measured on 2026-12-18 against the live 1.0.60 tree: `bridge.py` changed
+with the 1.0.60 release — it gained the `resume_phone` method and the
+`paired_phone` import. The other four digests are unchanged since 2026-12-17.
+
 ## 5. Confirmed and still open
 
 **Confirmed**
 
-- MiniMax Studio Next is the active application, version `1.0.59`, installed and
+- MiniMax Studio Next is the active application, version `1.0.60`, installed and
   launched, with a reconstructed provenance chain and pinned file digests.
 - Mingbird Windows Phase 7 is the active Windows candidate, version `0.1.0`, and
   all 72 of its module contracts are byte-confirmed against the live source.
-- The live bridge import set (75 modules) and the location of every one of
+- The live bridge import set (76 modules) and the location of every one of
   them on disk.
 
 **Still open**

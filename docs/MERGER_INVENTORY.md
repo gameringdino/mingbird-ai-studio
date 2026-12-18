@@ -18,7 +18,7 @@ that were open here have moved:
 - The MiniMax modules that the bridge imports but that were never staged are
   now mapped in [`docs/MINIMAX_BRIDGE_IMPORTS.md`](MINIMAX_BRIDGE_IMPORTS.md).
   The 67-module list quoted in section "Missing functionality" below was
-  derived from a 708-line bridge; the live bridge is 1007 lines and its import
+  derived from a 708-line bridge; the live bridge is 1023 lines and its import
   set changed. **That list is superseded — treat it as a historical record,
   not as the current contract.**
 

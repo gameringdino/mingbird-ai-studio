@@ -3,15 +3,21 @@
 Issue: #13 (P0.1 — Merger inventory). Roadmap: [P0.1](ROADMAP.md#p01--merger-inventory).
 
 Status: the bridge import surface is mapped. The live bridge dispatches **90
-operations** and imports **75 local modules**. **60** of those modules are not
+operations** and imports **76 local modules**. **61** of those modules are not
 staged as reference copies and had no disposition; they are mapped below.
 **21** further modules that an earlier list named are no longer imported by the
 live bridge but still exist on disk; they are mapped separately in section 5.
 
 This document supersedes the 67-module list in `docs/MERGER_INVENTORY.md`.
-That list was derived from a 708-line bridge; the live bridge is 1007 lines and
+That list was derived from a 708-line bridge; the live bridge is 1023 lines and
 its import set changed. The old list is kept in `docs/MERGER_INVENTORY.md` as a
 historical record and is marked as superseded there.
+
+Re-measured on 2026-12-18 against the live 1.0.60 tree: the operation count is
+unchanged at 90, and the import set grew by one module — `paired_phone`
+(scan-once phone pairing over the owner's tailnet), added by the 1.0.60
+release. Section 3 resolves it against the existing mobile-pairing modules and
+section 4 maps it as `Merge`.
 
 Method: AST-only static reads of the live source. Nothing was imported,
 executed or otherwise run; no live file was modified. Dispositions follow
@@ -24,11 +30,11 @@ two documents can be read as one map.
 | Property | Value |
 |---|---|
 | Live bridge file | `C:\AI\Projects\MiniMax-Studio-Next\bridge.py` |
-| SHA-256 | `119433B14E9BD5109415CAEDF6405D3FA8BEC29282FA1FFDF4C24FC892C73260` |
-| Size | 1007 lines, 55,114 bytes |
-| Shape | class `Bridge` with 11 methods (`call`, `snapshot`, `owned`, `idle`, `drain`, `abandon_run`, `continuity_checkpoint`, `_event_failed`, `_finish`, `_fail_send`, `__init__`) |
+| SHA-256 | `1F61B2A13BD000ADE7B29B7FFDDC6F2C8035301D886E64FE24E868EF033B47DA` |
+| Size | 1023 lines, 56,913 bytes |
+| Shape | class `Bridge` with 12 methods (`call`, `snapshot`, `owned`, `idle`, `drain`, `abandon_run`, `continuity_checkpoint`, `resume_phone`, `_event_failed`, `_finish`, `_fail_send`, `__init__`) |
 | Dispatched operations | **90** |
-| Local module imports | **75**, all present on disk |
+| Local module imports | **76**, all present on disk |
 
 The 90 operations, as measured from the operation tests in `Bridge.call` — both
 the `op == "name"` form and the `op in ("name", "other")` tuple form:
@@ -66,13 +72,13 @@ enough to publish as a contract; it is kept in the local audit output instead.
 
 | Group | Count |
 |---|---|
-| Local modules imported by the live bridge | 75 |
+| Local modules imported by the live bridge | 76 |
 | — of those, staged as reference copies | 15 |
-| — of those, **not staged** (mapped in section 4) | **60** |
+| — of those, **not staged** (mapped in section 4) | **61** |
 | Previously listed as "imported but not staged", still imported | 46 |
 | Previously listed, **no longer imported** (mapped in section 5) | 21 |
 
-The 60 not-staged modules live in two roots: the Studio Next source root and
+The 61 not-staged modules live in two roots: the Studio Next source root and
 the companion CLI source root. "CLI" in the table marks the modules the Studio
 loads from the MiniMax CLI project; they are a separate application surface
 and are not part of the Studio Next tree.
@@ -92,8 +98,9 @@ and are not part of the Studio Next tree.
 | Quota | `quota_status`, `quota_observations` | Merge into the native provider service (P3.12) |
 | Project memory | `project_continuity`, `project_efficiency_notes` | Merge into the native memory service (P5.2) |
 | Admission | `managed_admission`, `chief_admission_queue`, `admission_broker` (staged), `execution_gate` (staged) | Merge into the native lifecycle service (P0.7 / P3.11) |
+| Phone pairing | `mobile_pairing`, `paired_phone`, `wireless_pairing` (staged) | Merge into one native pairing service (P8.3) |
 
-## 4. The 60 not-staged modules
+## 4. The 61 not-staged modules
 
 Native status uses the legend of `docs/MERGER_INVENTORY.md`: **Partial** = some
 behavior exists natively today, **Missing** = nothing native yet, **n/a** = not
@@ -138,6 +145,7 @@ applicable.
 | `native_worker_independent_runtime` | Studio | 34 | Runtime pin: inventory and acceptance gate only | Replace | Worker management | P0.4 | n/a |
 | `native_worker_receipt` | Studio | 95 | Separate native worker completion from the parent run | Port | Worker management | P0.4 | Missing |
 | `ordered_timeline` | Studio | 113 | Provider-visible parts in arrival order, retaining no reasoning text | Port | Conversations | P1.2 | Missing |
+| `paired_phone` | Studio | 312 | Scan-once phone pairing over the owner's tailnet | Merge | Remote | P8.3 | Missing |
 | `parent_resume` | Studio | 42 | Explicit continuation of an operator-stopped main turn | Port | Recovery | P0.5 | Missing |
 | `phase2_capabilities` | Studio | 31 | Capability audit report: evidence and gaps, not parity claims | Fixture | Acceptance suite | P9.1 | n/a |
 | `phase4_context` | Studio | 242 | Guarded ACP context commands, local context policy, measured receipts | Port | Context | P5.3 | Missing |
@@ -167,18 +175,19 @@ applicable.
 | Disposition | Count |
 |---|---|
 | Port | 52 |
-| Merge | 2 |
+| Merge | 3 |
 | Replace | 4 |
 | Fixture | 2 |
 | Adapter | 0 |
-| **Total** | **60** |
+| **Total** | **61** |
 
-The non-Port modules are `development_shell_v2` and `run_limits` (Merge),
-`backend`, `desktop_compat`, `native_worker_independent_runtime` and
-`thinking_view` (Replace), and `focused_runtime` and `phase2_capabilities`
-(Fixture) — eight in total; the remaining 52 are Port. No module in this set
-is an Adapter: none of them drives an external tool binary, unlike the
-Blender/Unity/Unreal/Kokoro set that was staged earlier.
+The non-Port modules are `development_shell_v2`, `run_limits` and
+`paired_phone` (Merge), `backend`, `desktop_compat`,
+`native_worker_independent_runtime` and `thinking_view` (Replace), and
+`focused_runtime` and `phase2_capabilities` (Fixture) — nine in total; the
+remaining 52 are Port. No module in this set is an Adapter: none of them
+drives an external tool binary, unlike the Blender/Unity/Unreal/Kokoro set
+that was staged earlier.
 
 ## 5. Modules no longer imported by the live bridge, still on disk
 
@@ -254,7 +263,7 @@ python tools/p01_audit.py bridge \
 ```
 
 It writes `bridge_imports.json` with the live bridge digests, the 90 operation
-names and the 75 local imports with their contract summaries.
+names and the 76 local imports with their contract summaries.
 
 The supporting scans for the other sections of this issue use the same tool:
 
