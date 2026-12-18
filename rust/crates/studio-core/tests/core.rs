@@ -17,6 +17,81 @@ fn line_count(path: &std::path::PathBuf) -> usize {
         .unwrap_or(0)
 }
 
+/// Wait until the worker reaches `status`, or the deadline passes.
+///
+/// The worker row is only updated when the manager pumps, so this wait pumps
+/// as well: a fixed sleep can outrun the spawn on a loaded machine, and a read
+/// without a pump never sees the late update at all. Returns whether the
+/// status was reached.
+fn wait_for_worker_status(
+    core: &mut Core,
+    id: &str,
+    status: &str,
+    timeout: Duration,
+) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        core.pump().unwrap();
+        let reached = core
+            .workers()
+            .iter()
+            .any(|w| w.id == id && w.status == status);
+        if reached {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Wait until the worker row carries the spawned process id, and return it.
+///
+/// The manager publishes the pid when it starts the worker, but a spawn can
+/// outlast that start-up wait; the late pid is then recorded by the next pump.
+fn wait_for_worker_pid(core: &mut Core, id: &str, timeout: Duration) -> u32 {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        core.pump().unwrap();
+        let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+        if let Some(pid) = worker.pid {
+            return pid;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker {id} should record its pid within {timeout:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Wait until the worker row carries the pid and the process start time.
+fn wait_for_worker_pid_and_start(core: &mut Core, id: &str, timeout: Duration) -> (u32, u64) {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        core.pump().unwrap();
+        let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
+        if let Some(pid) = worker.pid {
+            return match worker.pid_started {
+                Some(started) => (pid, started),
+                // The pid and its start time are published together, so a pid
+                // without a start time means the library could not read the
+                // creation time of the process.
+                None => panic!(
+                    "worker {id} recorded pid {pid} without a start time; \
+                     the library did not record it"
+                ),
+            };
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker {id} should record its pid and start time within {timeout:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn native_execution_queue_caps_at_three_and_waits_for_dependencies() {
     let path = temp_store("queue");
@@ -298,13 +373,7 @@ fn externally_killed_worker_records_a_terminal_attempt() {
         vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    let pid = core
-        .workers()
-        .iter()
-        .find(|w| w.id == id)
-        .and_then(|w| w.pid)
-        .expect("running worker should expose its pid");
+    let pid = wait_for_worker_pid(&mut core, &id, Duration::from_secs(30));
     let status = std::process::Command::new("taskkill")
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .status()
@@ -336,13 +405,7 @@ fn stale_running_worker_is_reconciled_without_replay() {
             vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
         );
         let id = core.submit_worker(&turn.id, spec).unwrap();
-        std::thread::sleep(Duration::from_millis(500));
-        let pid = core
-            .workers()
-            .iter()
-            .find(|w| w.id == id)
-            .and_then(|w| w.pid)
-            .expect("running worker should expose its pid");
+        let pid = wait_for_worker_pid(&mut core, &id, Duration::from_secs(30));
         let status = std::process::Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .status()
@@ -418,21 +481,10 @@ fn shutdown_stops_active_workers_and_releases_the_store() {
         vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
-    let mut running = false;
-    for _ in 0..100 {
-        if core
-            .workers()
-            .iter()
-            .find(|w| w.id == id)
-            .map(|w| w.status == "running")
-            .unwrap_or(false)
-        {
-            running = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(running, "worker should reach running state");
+    assert!(
+        wait_for_worker_status(&mut core, &id, "running", Duration::from_secs(30)),
+        "worker should reach running state"
+    );
     assert!(core.shutdown().unwrap().contains("shutdown complete"));
     let workers = core.workers();
     let worker = workers.iter().find(|w| w.id == id).unwrap();
@@ -564,21 +616,10 @@ fn pause_queued_worker_and_resume_requeues_it() {
         vec!["/C".into(), "ping -n 10 127.0.0.1 >nul".into()],
     );
     let first = core.submit_worker(&turn.id, first_spec).unwrap();
-    let mut running = false;
-    for _ in 0..100 {
-        if core
-            .workers()
-            .iter()
-            .find(|w| w.id == first)
-            .map(|w| w.status == "running")
-            .unwrap_or(false)
-        {
-            running = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(running, "first worker should start");
+    assert!(
+        wait_for_worker_status(&mut core, &first, "running", Duration::from_secs(30)),
+        "first worker should start"
+    );
 
     let mut second_spec = WorkerSpec::new(
         &turn.id,
@@ -588,21 +629,10 @@ fn pause_queued_worker_and_resume_requeues_it() {
     );
     second_spec.depends_on = Some(first.clone());
     let second = core.submit_worker(&turn.id, second_spec).unwrap();
-    let mut queued = false;
-    for _ in 0..100 {
-        if core
-            .workers()
-            .iter()
-            .find(|w| w.id == second)
-            .map(|w| w.status == "queued")
-            .unwrap_or(false)
-        {
-            queued = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(queued, "dependent worker should queue");
+    assert!(
+        wait_for_worker_status(&mut core, &second, "queued", Duration::from_secs(30)),
+        "dependent worker should queue"
+    );
 
     core.pause_worker(&second).unwrap();
     assert_eq!(
@@ -670,21 +700,10 @@ fn stdin_is_forwarded_to_a_running_worker() {
         ],
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
-    let mut running = false;
-    for _ in 0..100 {
-        if core
-            .workers()
-            .iter()
-            .find(|w| w.id == id)
-            .map(|w| w.status == "running")
-            .unwrap_or(false)
-        {
-            running = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(running, "worker should reach running state");
+    assert!(
+        wait_for_worker_status(&mut core, &id, "running", Duration::from_secs(30)),
+        "worker should reach running state"
+    );
     assert_eq!(core.write_stdin(&id, "hello\n").unwrap(), "sent");
     assert!(core.wait_idle(Duration::from_secs(10)).unwrap());
     let worker = core.workers();
@@ -726,24 +745,13 @@ fn pause_suspends_execution_and_resume_continues() {
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
 
-    let mut running = false;
-    for _ in 0..100 {
-        if core
-            .workers()
-            .iter()
-            .find(|w| w.id == id)
-            .map(|w| w.status == "running")
-            .unwrap_or(false)
-        {
-            running = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(running, "worker should reach running state");
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    assert!(
+        wait_for_worker_status(&mut core, &id, "running", Duration::from_secs(30)),
+        "worker should reach running state"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while line_count(&log) == 0 && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert!(
         line_count(&log) > 0,
@@ -751,7 +759,7 @@ fn pause_suspends_execution_and_resume_continues() {
     );
 
     core.pause_worker(&id).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
         let paused = core
             .workers()
@@ -762,7 +770,7 @@ fn pause_suspends_execution_and_resume_continues() {
         if paused || std::time::Instant::now() > deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(20));
     }
     // Allow the suspension call to land before taking the baseline; writes
     // after this point would mean pause did not actually stop the process.
@@ -803,16 +811,8 @@ fn orphan_a_running_worker(name: &str) -> (std::path::PathBuf, String, u32) {
         vec!["/C".into(), "ping -n 30 127.0.0.1 >nul".into()],
     );
     let id = core.submit_worker(&turn.id, spec).unwrap();
-    let mut pid = None;
-    for _ in 0..100 {
-        let worker = core.workers().into_iter().find(|w| w.id == id).unwrap();
-        if worker.pid.is_some() && worker.pid_started.is_some() {
-            pid = worker.pid;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let pid = pid.expect("running worker should record its pid and start time");
+    let (pid, _started) =
+        wait_for_worker_pid_and_start(&mut core, &id, Duration::from_secs(30));
     drop(core);
     (path, id, pid)
 }
@@ -1041,13 +1041,18 @@ fn run_with_pause(
         .unwrap();
     let turn = core.create_turn(&session.id, name).unwrap();
     let id = core.submit_worker(&turn.id, spec_for(&turn.id)).unwrap();
-    for _ in 0..100 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
         core.pump().unwrap();
         let w = core.workers().into_iter().find(|w| w.id == id).unwrap();
         if w.status == "running" && !w.stdout.is_empty() {
             break;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker should produce output before the pause"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
     core.pause_worker(&id).unwrap();
     let paused_at = std::time::Instant::now();
