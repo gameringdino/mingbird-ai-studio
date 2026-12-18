@@ -85,7 +85,7 @@ These findings are acceptance blockers for the CLI streaming/exit-code portion, 
   - `cargo test --offline --locked --workspace` — exit 0; 28 passed, 0 failed (24 `studio-core` integration tests, 4 `lock-race` tests, 0 in each of the CLI and UI crates, 0 doc-tests). The `ERROR: The process with PID … could not be terminated` lines in the output are `taskkill` output from tearing down workers that had already exited; the binaries report `test result: ok` and the command exits 0.
   - `python tools/p01_audit.py bridge` — 90 dispatched operations, 75 local imports, 0 missing on disk.
   - `python tools/p01_audit.py drift` — Mingbird 72/72 staged copies byte-identical to live; MiniMax 2/41 identical, 39 drifted.
-  - `python tools/p01_audit.py secrets` — 152 files scanned, 0 real hits, 11/11 rules self-tested as firing.
+  - `python tools/p01_audit.py secrets` — 156 files scanned, 0 real hits, 11/11 rules self-tested as firing. Build, cache and version-control output is excluded from the scan.
   - `python tools/p01_audit.py licenses` — 556 packages, 3 workspace members, 553 registry dependencies, 553 with a license expression, 0 missing both a license and a license file; the only copyleft cluster is the 14-crate Slint family plus `r-efi`.
 - Live: **none.** No live application acceptance was performed in this task, and none is claimed.
 - Deployed: **none.** Nothing was deployed and nothing went live.

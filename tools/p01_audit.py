@@ -62,6 +62,14 @@ PLACEHOLDER = re.compile(
     r"(?i)^(x{3,}|\*+|\.\.\.|changeme|placeholder|example|your[-_a-z0-9]*|none|null|"
     r"todo|fixme|dummy|sample|test|fake|redacted|<[^>]*>|\$\{[^}]*\})$"
 )
+# Build, cache and version-control output is not source. It is regenerated
+# from the tree, it is never committed, and it carries absolute paths from the
+# machine that produced it, so scanning it produces false positives.
+SKIP_DIRS = {
+    ".git", ".hg", ".svn", "target", "build", "node_modules", "__pycache__",
+    ".venv", "venv", "dist", "out", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".tox", ".gradle", ".idea", ".vscode",
+}
 
 
 # --------------------------------------------------------------------------
@@ -304,6 +312,8 @@ def cmd_secrets(args: argparse.Namespace) -> None:
             continue
         for path in root.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+                continue
+            if any(part in SKIP_DIRS for part in path.relative_to(root).parts[:-1]):
                 continue
             scanned += 1
             hits.extend(

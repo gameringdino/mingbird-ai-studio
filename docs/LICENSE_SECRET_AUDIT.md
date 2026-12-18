@@ -12,7 +12,7 @@ are still open and are listed in section 5; neither is a technical blocker.
 | Target | What was audited |
 |---|---|
 | `rust/Cargo.lock` (committed) | every package in the release dependency graph, with its declared license |
-| Repository working tree | 151 files — the native Rust/Slint sources, the repository docs and the audit tool |
+| Repository working tree | 156 files — the native Rust/Slint sources, the repository docs and the audit tool. Build, cache and version-control output is excluded: it is regenerated from the tree, never committed, and it carries the producing machine's absolute paths, so scanning it would report false positives |
 | Staged legacy reference copies | all 113 staged Python reference modules (72 Mingbird, 41 MiniMax) |
 
 Method: `cargo metadata` for the dependency graph (the same method the earlier
@@ -154,11 +154,11 @@ Eleven rules cover credential material and private data:
 | `mail-address` | e-mail addresses |
 | `private-state-path` | the native runtime-state database path |
 
-Result over 151 files:
+Result over 156 files:
 
 | Measure | Value |
 |---|---|
-| Files scanned | 151 |
+| Files scanned | 156 |
 | Matches requiring action | **0** |
 | Matches classified as placeholders | **0** |
 | Rules verified to fire on synthetic samples | **11 / 11** |
