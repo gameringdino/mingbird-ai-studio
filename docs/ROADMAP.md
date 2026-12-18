@@ -1570,6 +1570,14 @@ Maintain:
 - Existing user data.
 - Existing connection configurations.
 
+Pairing design (owner decision, 2026-12-18):
+
+- Pair once, by scanning a QR code or typing a short one-time code.
+- Connect over Tailscale HTTPS, with no certificate to import or address and token to copy.
+- The pairing survives desktop restarts.
+- The desktop keeps only a hash of the phone's token.
+- The desktop can remove a paired phone.
+
 ## P8.2 — Unified remote workspace
 
 Support:
@@ -1601,6 +1609,11 @@ Support:
 - Preserve pending actions safely.
 - Protect credentials.
 - Preserve authorized remote access.
+
+Added requirements (owner decision, 2026-12-18):
+
+- Replies in the open chat arrive on the phone in full, not cut to a short tail.
+- A stopped or failed turn never needs an unlock step, from either device (see P10.2).
 
 ## P8.4 — Android development tools
 
@@ -1797,6 +1810,14 @@ Keep the primary conversation interface clean.
 - Responsive layout.
 - Restore selected project and thread.
 
+Stopped and failed turns (owner decision, 2026-12-18):
+
+- A chat never locks when the user stops a turn or something goes wrong. The next message just sends.
+- The app itself makes sure the stopped run has ended, without asking the user.
+- Nothing is replayed automatically.
+- A short note says the turn stopped partway and what changed.
+- The legacy "check interruption recovery" lock is not carried over.
+
 ## P10.3 — Chat experience
 
 - Clean message presentation.
@@ -1856,6 +1877,11 @@ Never fabricate reasoning or execution activity.
 - Incremental refresh.
 - Large-workspace handling.
 - Preserve changes across interruptions.
+
+Scope (owner decision, 2026-12-17):
+
+- List every file written or edited during a turn, including files outside the chat's workspace and files changed by shell commands.
+- Include `.github`, `.gitignore` and `.gitattributes`. Keep secret-looking and other hidden files out.
 
 ## P10.7 — Project and roadmap interface
 
@@ -2004,6 +2030,19 @@ Preserve:
 Compare actual installed Mingbird against Hermes for chat, project organization, Full Access usability, and responsiveness.
 
 Verify all P0–P9 functionality after redesign.
+
+Phone parity and design (owner decision, 2026-12-18):
+
+- The Android companion offers the full functionality of the desktop application.
+- It uses a clean chat layout: message list, bottom composer, side list of chats, light and dark.
+- Anything that would widen what a lost or stolen phone could do, such as approving requests, changing keys or deleting, needs the owner's explicit approval before it is built.
+
+Second Android app for Mingbird AI Studio (owner decision, 2026-12-18):
+
+- A separate app made for Mingbird AI Studio, installable alongside the current companion.
+- Written in Rust with a Slint interface, sharing the pairing protocol code with the desktop application.
+- One-time scan pairing, chat layout, visible thinking and tool activity, and no unlock step.
+- Not built until the Mingbird desktop application is finished. Until then, phone work happens only on the current companion for the legacy MiniMax application.
 
 ---
 
