@@ -24,6 +24,15 @@ The commits, in order:
 | `24797ce` | Relicenses our code as MIT OR Apache-2.0 and records the Slint choice |
 | `49096b6` | Reconciles the roadmaps into one implementation plan |
 | `719e8a0` | Defines the backup and rollback paths |
+| `9be55d4` | Sets the CI parity baseline and rewrites this handoff |
+| `eeca061` | Records the evidence in `docs/TEST_EVIDENCE.md` |
+| `13f6a35` | Uses the canonical Apache-2.0 header line |
+| `4914f2c` | Corrects three claims that did not match the measured state |
+| `221c006` | Excludes build output from the secret scan and corrects the counts |
+| `d9ef38b` | States the secret-scan scope by repository and reference copies |
+| `d4e9dfa` | Refreshes the legacy baseline to the live 1.0.60 tree |
+| `d85d0af` | Records the phone-pairing design and updates the module counts |
+| `98f7529` | Makes the studio-core waits condition-based instead of fixed |
 
 ## What to read first
 
@@ -69,6 +78,24 @@ argument, nothing about any machine is hardcoded, and the tool only reads.
 - The **CLI and UI crates still have zero automated tests**, and there is no
   live UI acceptance. The baseline in `docs/CI_PARITY_BASELINE.md` says so
   explicitly rather than implying coverage that does not exist.
+
+## The phone app (P8)
+
+Claude asked for the phone app to reach full parity with the PC app. The plan
+is `C:\AI\Projects\MiniMax-Studio-Mobile\docs\PARITY.md`: 21 feature rows, what
+the phone has today, what each side needs, 13 slices in order, and the seven
+items that need the user's explicit yes before they are built (approving a
+tool or permission request, changing settings or keys, deleting, reaching
+another project's data, unattended work, state-changing chat and recovery
+actions). That project has no version control, so its pre-plan state is copied
+to `backups\before-parity-20261218-054716\` inside the phone project.
+
+The PC side of the first slices lives in `C:\AI\Projects\MiniMax-Studio-Next-work`
+on branch `feature/phone-parity-slice1` (local only, not pushed): `e327801`
+lets the phone page back through a chat, `80559a2` lets the phone revoke its
+own pairing. The phone-side Java for both is edited but **not built** — this
+machine has no Gradle and no Android SDK — so it stays unverified on a device
+until it is built where those exist.
 
 ## Standing rules
 
