@@ -2,7 +2,7 @@
 
 Issue: #13 (P0.1 — Merger inventory). Roadmap: [P0.1](ROADMAP.md#p01--merger-inventory).
 
-Status: the bridge import surface is mapped. The live bridge dispatches **86
+Status: the bridge import surface is mapped. The live bridge dispatches **90
 operations** and imports **75 local modules**. **60** of those modules are not
 staged as reference copies and had no disposition; they are mapped below.
 **21** further modules that an earlier list named are no longer imported by the
@@ -27,17 +27,18 @@ two documents can be read as one map.
 | SHA-256 | `119433B14E9BD5109415CAEDF6405D3FA8BEC29282FA1FFDF4C24FC892C73260` |
 | Size | 1007 lines, 55,114 bytes |
 | Shape | class `Bridge` with 11 methods (`call`, `snapshot`, `owned`, `idle`, `drain`, `abandon_run`, `continuity_checkpoint`, `_event_failed`, `_finish`, `_fail_send`, `__init__`) |
-| Dispatched operations | **86** |
+| Dispatched operations | **90** |
 | Local module imports | **75**, all present on disk |
 
-The 86 operations, as measured from the operation comparisons in `Bridge.call`:
+The 90 operations, as measured from the operation tests in `Bridge.call` — both
+the `op == "name"` form and the `op in ("name", "other")` tuple form:
 
 `adaptive_auto`, `adaptive_policy`, `adaptive_prepare`, `adaptive_status`,
-`agents`, `archive`, `auto_compact_policy`, `beaver_policy`,
+`adaptive_validate`, `agents`, `archive`, `auto_compact_policy`, `beaver_policy`,
 `beaver_project_policy`, `beaver_refresh`, `capabilities`, `checkpoint`,
 `checkpoints`, `chief_steer`, `close_check`, `context_capacity`,
-`context_capsule_create`, `context_capsule_preview`, `context_mode`,
-`context_status`, `development_shell_decide`, `development_shell_run_queued`,
+`context_capsule_create`, `context_capsule_preview`, `context_compact`,
+`context_inspect`, `context_mode`, `context_status`, `development_shell_decide`, `development_shell_run_queued`,
 `development_shell_set`, `development_shell_status`, `efficiency_policy`,
 `file`, `files`, `fork`, `handoffs`, `last_receipt`, `mcp`,
 `mcp_discovery_policy`, `mcp_test`, `mobile_pair_reveal`, `mobile_pair_start`,
@@ -46,7 +47,7 @@ The 86 operations, as measured from the operation comparisons in `Bridge.call`:
 `project_continuity_status`, `project_efficiency_note_add`,
 `project_efficiency_note_revoke`, `ptc_policy`, `quota_refresh`, `reconcile`,
 `recover`, `rename`, `reply_errors`, `reviewer_status`, `reviewer_stop`,
-`send`, `shutdown_abort`, `shutdown_prepare`, `skill_read`, `skill_search`,
+`send`, `set_model`, `shutdown_abort`, `shutdown_prepare`, `skill_read`, `skill_search`,
 `skill_stats`, `snapshot`, `source_map_search`, `stop`, `subagent_activity`,
 `subagent_control`, `subagent_detail`, `subagent_followup`,
 `subagent_recover`, `subagent_recover_batch`, `subagent_steer`,
@@ -218,7 +219,7 @@ none of them may be deleted on the assumption that they are dead.
   mapped. The previous gap ("the 67 modules imported by `bridge` but not
   staged") is closed against the **live** bridge rather than the older
   snapshot.
-- The live IPC operation surface is measured at 86 operations and pinned to
+- The live IPC operation surface is measured at 90 operations and pinned to
   the bridge file's SHA-256.
 
 **Still open**
@@ -232,18 +233,42 @@ none of them may be deleted on the assumption that they are dead.
   *staged copies* of 39 of them still describe an older contract.
 - The per-operation module attribution is incomplete and is not published as a
   contract.
-- `desktop_compat`, `studio_tools`, `studio_scopes`, `backend`,
-  `chief_diagnostics`, `chief_handoff`, `chief_runtime_health`,
-  `native_inspector` and `acp_desktop` belong to the **CLI** application
-  surface, not the Studio Next tree. Mapping them here records the boundary;
-  it does not merge that application into the merger scope.
+- Ten of the 60 — `acp_desktop`, `backend`, `chief_diagnostics`,
+  `chief_handoff`, `chief_runtime_health`, `desktop_compat`, `desktop_recovery`,
+  `native_inspector`, `studio_scopes` and `studio_tools` — belong to the **CLI**
+  application surface, not the Studio Next tree. Mapping them here records the
+  boundary; it does not merge that application into the merger scope. The other
+  50 live in the Studio Next root.
 
 ## 7. Reproduction
 
-Local, outside the repository:
+The committed tool reproduces these measurements. It takes every path as an
+argument and hardcodes nothing about any machine:
 
-- `C:\AI\Projects\Mingbird-AI-Studio-Merger\p01-analysis\audit_legacy.py`
-- `...\p01-analysis\audit_dropped.py`
-- `...\p01-analysis\bridge_op_map.py`
-- `...\p01-analysis\bridge_imports.json`, `not_staged.json`,
-  `dropped_and_ambiguous.json`, `bridge_operations.json`
+```bash
+python tools/p01_audit.py bridge \
+  --bridge <studio-next-root>/bridge.py \
+  --minimax-root <studio-next-root> \
+  --cli-root <minimax-cli-studio-root> \
+  --out <output-dir>
+```
+
+It writes `bridge_imports.json` with the live bridge digests, the 90 operation
+names and the 75 local imports with their contract summaries.
+
+The supporting scans for the other sections of this issue use the same tool:
+
+```bash
+python tools/p01_audit.py drift \
+  --manifest <staging-root>/source-audit.json \
+  --reference-root <staging-root>/reference \
+  --minimax-root <studio-next-root> \
+  --mingbird-root <phase7-source>/replacement_app \
+  --out <output-dir>
+
+python tools/p01_audit.py secrets \
+  --repo-root <checkout> --reference-root <staging-root>/reference --out <output-dir>
+
+python tools/p01_audit.py licenses \
+  --manifest-path <checkout>/rust/Cargo.toml --out <output-dir>
+```

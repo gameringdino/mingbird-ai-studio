@@ -175,13 +175,18 @@ the 67-module list previously quoted in `docs/MERGER_INVENTORY.md`.
 
 ## 6. Reproduction
 
-The audit is a read-only AST script kept outside the repository, together with
-its JSON output:
+The committed tool reproduces these measurements. Every path is an argument and
+nothing about the local machine is hardcoded:
 
-- `C:\AI\Projects\Mingbird-AI-Studio-Merger\p01-analysis\audit_legacy.py`
-- `...\p01-analysis\bridge_imports.json` — live bridge imports and contract summaries
-- `...\p01-analysis\not_staged.json` — the not-staged import set and the relocation check
-- `...\p01-analysis\drift.json` — staged-versus-live SHA-256 comparison
+```bash
+python tools/p01_audit.py drift \
+  --manifest <staging-root>/source-audit.json \
+  --reference-root <staging-root>/reference \
+  --minimax-root <studio-next-root> \
+  --mingbird-root <phase7-source>/replacement_app \
+  --out <output-dir>
+```
 
-The script only reads. It never imports the legacy modules and never writes to
-a live application.
+It writes `drift.json` with the staged-versus-live SHA-256 comparison behind
+the tables in section 3, and `bridge_imports.json` with the live bridge digests
+behind section 4.
