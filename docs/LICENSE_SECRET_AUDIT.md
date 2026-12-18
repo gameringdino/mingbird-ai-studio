@@ -134,7 +134,7 @@ Eleven rules cover credential material and private data:
 | `bearer-header` | `Bearer` plus a 16+ character credential |
 | `assigned-secret` | `api_key`, `secret`, `token`, `password`, `credential`, `client_secret`, … assigned a 6+ character literal |
 | `connection-string` | a URL carrying an inline password |
-| `user-profile-path` | `C:\Users\<name>` paths |
+| `user-profile-path` | a Windows user-profile path naming a real account |
 | `mail-address` | e-mail addresses |
 | `private-state-path` | the native runtime-state database path |
 

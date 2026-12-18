@@ -258,6 +258,17 @@ def cmd_drift(args: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------
 # secrets
 # --------------------------------------------------------------------------
+def is_placeholder(value: str) -> bool:
+    """A documented stand-in, not a real secret or a real account name.
+
+    Covers the whole-token forms and anything written with an angle-bracket
+    placeholder, such as a documented example profile path."""
+    text = str(value).strip().strip("'\"")
+    if "<" in text and ">" in text:
+        return True
+    return bool(PLACEHOLDER.match(text))
+
+
 def scan_text(text: str, label: str, name: str) -> list[dict]:
     hits: list[dict] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -275,9 +286,7 @@ def scan_text(text: str, label: str, name: str) -> list[dict]:
                         "rule": rule_id,
                         "preview": mask(raw),
                         "length": len(raw),
-                        "placeholder": bool(
-                            PLACEHOLDER.match(str(secret).strip().strip("'\""))
-                        ),
+                        "placeholder": is_placeholder(secret),
                     }
                 )
     return hits
@@ -339,19 +348,19 @@ def cmd_licenses(args: argparse.Namespace) -> None:
                 str(manifest_path),
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if result.returncode != 0:
-            sys.stderr.write(result.stderr[-2000:])
+            sys.stderr.write((result.stderr or "")[-2000:])
             sys.stderr.write(
                 "\ncargo metadata failed; retry with network access or a warm "
                 "registry cache.\n"
             )
             raise SystemExit(result.returncode)
         metadata_path.write_text(result.stdout, encoding="utf-8")
-
-    data = json.loads(metadata_path.read_text(encoding="utf-8"))
+        data = json.loads(metadata_path.read_text(encoding="utf-8"))
     workspace_ids = set(data.get("workspace_members", []))
     rows = []
     for package in data.get("packages", []):
