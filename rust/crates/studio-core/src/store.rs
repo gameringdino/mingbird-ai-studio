@@ -112,11 +112,11 @@ fn acquire_lock(lock_path: &Path) -> Result<LockGuard, String> {
         .open(lock_path)
         .map_err(|error| format!("cannot open lock {}: {error}", lock_path.display()))?;
 
-    // The OS lock is the arbiter. It is granted to exactly one holder, it is
-    // granted to a second handle in the same process as well, and the kernel
-    // releases it when the holder dies. Nothing has to be guessed from the
-    // file contents, so a lock that is still being written can never be
-    // mistaken for a stale one.
+    // The OS lock is the arbiter. It is granted to exactly one holder: a
+    // second handle for the same lock file is refused as well, also from
+    // inside the same process, and the kernel releases it when the holder
+    // dies. Nothing has to be guessed from the file contents, so a lock that
+    // is still being written can never be mistaken for a stale one.
     match file.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
