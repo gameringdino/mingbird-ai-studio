@@ -88,23 +88,39 @@ MIT or Apache-2.0 is chosen. No action is needed; it is listed so that the
 
 ### 2.3 The repository's own license
 
-`LICENSE` in the repository root is the full text of the **GNU General Public
-License, version 3** (35,823 bytes).
+The repository's own code is dual licensed under **MIT OR Apache-2.0**. The
+`LICENSE` file has been replaced by the two official texts, `LICENSE-MIT` and
+`LICENSE-APACHE`, and the copyright holder is "Mingbird AI Studio
+contributors" — no personal names. Each crate declares the matching
+`license = "MIT OR Apache-2.0"`.
 
-Two consequences:
+The earlier GPL-3.0 text was removed from the repository after confirming that
+no file in it was third-party GPL code: the tracked tree holds only this
+project's own Rust, Slint, Markdown and workflow files, and the only
+third-party content is the crates.io dependency graph, which is permissive
+apart from the Slint family. The removed text was kept outside the repository
+rather than destroyed.
 
-1. Choosing Slint's `GPL-3.0-only` option is consistent with the license the
-   repository already ships. The other two options are still compatible with a
-   GPL-3.0 project, but they are a separate, non-copyleft grant from a third
-   party and should be read before it is assumed to be free of conditions.
-2. The three workspace crates (`studio-core`, `studio-cli`, `studio-ui`) do
-   **not** declare a `license` field in their own `Cargo.toml`, even though
-   the repository ships the GPL-3.0 text. That is a real gap: the manifest
-   and the license file disagree, and `cargo publish` would refuse the crates
-   without an explicit `license` field. The fix is one line per crate and is
-   tracked in section 5.
+**Publishing note.** `cargo publish` looks for the license files inside each
+crate directory. The workspace crates are private and are not published to
+crates.io today; if any of them ever is, the two license files have to be
+copied into that crate directory, or `license-file` has to point at them.
 
-### 2.4 The legacy reference copies carry no license metadata
+### 2.4 Slint's license choice
+
+**Decision (ADR-010):** Slint is used under
+`LicenseRef-Slint-Royalty-free-2.0`. The obligations that come with that
+choice are:
+
+- an **About screen reachable from the top-level menu** that shows the
+  `AboutSlint` widget, or the attribution badge on the public download page;
+- **no embedded-systems use**.
+
+The About screen is planned in the P0.1 implementation plan. The alternative
+choices — `GPL-3.0-only` and `LicenseRef-Slint-Software-3.0` — were available
+and were not taken.
+
+### 2.5 The legacy reference copies carry no license metadata
 
 Of the 113 staged Python reference modules, **112 contain no license header,
 SPDX identifier or copyright statement at all**; exactly one file mentions
@@ -175,18 +191,19 @@ because of a broken pattern would look identical on the page.
   lockfile's `checksum` field pins every crate's content, which proves
   provenance but says nothing about known vulnerabilities.
 
-## 5. Open release-compliance items
+## 5. Release-compliance status
 
-| # | Item | Why it matters | Who decides |
-|---|---|---|---|
-| 1 | Choose the Slint license option: `GPL-3.0-only`, `LicenseRef-Slint-Royalty-free-2.0` or `LicenseRef-Slint-Software-3.0` | It is the only copyleft cluster in the dependency graph, and the choice determines the terms of the distributed binary | The user, with a legal read of the two non-GPL texts |
-| 2 | Add an explicit `license` field to `studio-core`, `studio-cli` and `studio-ui` | The manifests disagree with the GPL-3.0 `LICENSE` file, and `cargo publish` would refuse the crates | The implementing agent, with the user's choice from item 1 |
-| 3 | Regenerate the stored dependency license inventory from the committed lockfile | The stored file describes the pre-UI lockfile (325 packages against 553) | The implementing agent |
-| 4 | Keep the rule that no legacy Python module is ever vendored into the shipped tree | 112 of 113 reference copies have no license metadata at all | Standing rule, enforced by the disposition tables |
+| # | Item | Status |
+|---|---|---|
+| 1 | Slint license option | **Decided (ADR-010):** `LicenseRef-Slint-Royalty-free-2.0`. Obligations: an About screen with the `AboutSlint` widget reachable from the top-level menu, or the attribution badge on the public download page, and no embedded-systems use. The About screen is planned in the implementation plan. |
+| 2 | License field on `studio-core`, `studio-cli` and `studio-ui` | **Done:** each declares `license = "MIT OR Apache-2.0"`, matching `LICENSE-MIT` and `LICENSE-APACHE` (ADR-011). |
+| 3 | Dependency license inventory | **Regenerated** from the committed lockfile with `tools/p01_audit.py licenses` and committed as [`docs/DEPENDENCY_LICENSES.json`](DEPENDENCY_LICENSES.json). |
+| 4 | No legacy Python module is vendored into the shipped tree | **Standing rule.** 112 of the 113 reference copies carry no license metadata at all, so their redistribution terms are unknown. The disposition tables in `docs/MERGER_INVENTORY.md` and `docs/MINIMAX_BRIDGE_IMPORTS.md` enforce this. |
+| 5 | Our own license | **Decided (ADR-011):** MIT OR Apache-2.0, holder "Mingbird AI Studio contributors". |
 
-Item 1 is a user decision and is deliberately **not** made here. Items 2 and 3
-are mechanical and belong to the phase that prepares the release; they are
-recorded here so they are not lost.
+Still outside the scope of a metadata audit: vulnerability scanning, legal
+review of the two non-GPL Slint license texts, and the runtime behavior of the
+legacy applications.
 
 ## 6. Reproduction
 
