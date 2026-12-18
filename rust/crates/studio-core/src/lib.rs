@@ -1,22 +1,71 @@
 pub mod execution;
 pub mod manager;
 pub mod model;
+pub mod security;
 pub mod store;
 
 use manager::Manager;
-use model::{AppData, Session, Turn, Worker, WorkerSpec};
+use model::{AppData, RecoveryReport, Session, Turn, Worker, WorkerSpec};
 use std::time::Duration;
 
 pub struct Core {
     manager: Manager,
+    _lock: store::LockGuard,
+    pub last_recovery: RecoveryReport,
 }
 
 impl Core {
     pub fn open(path: impl Into<std::path::PathBuf>) -> Result<Self, String> {
-        let store = store::Store::open(path)?;
+        let (store, lock) = store::Store::open_locked(path)?;
+        let mut manager = Manager::new(store);
+        // A previous process may have left workers in a live state. Their
+        // outcome is uncertain; mark them interrupted and never replay them.
+        let last_recovery = manager.recover_active()?;
         Ok(Self {
-            manager: Manager::new(store),
+            manager,
+            _lock: lock,
+            last_recovery,
         })
+    }
+
+    pub fn recover_all(&mut self) -> Result<RecoveryReport, String> {
+        let report = self.manager.recover_active()?;
+        self.last_recovery = report.clone();
+        Ok(report)
+    }
+
+    /// Stop every active worker and drain the manager. Call this before an
+    /// intentional application shutdown so no child process is orphaned.
+    pub fn shutdown(&mut self) -> Result<String, String> {
+        let active: Vec<String> = self
+            .manager
+            .workers()
+            .iter()
+            .filter(|w| {
+                matches!(
+                    w.status.as_str(),
+                    "queued" | "running" | "paused" | "stopping"
+                )
+            })
+            .map(|w| w.id.clone())
+            .collect();
+        let mut errors = Vec::new();
+        for id in active {
+            if let Err(error) = self.manager.stop(&id) {
+                errors.push(format!("{id}: {error}"));
+            }
+        }
+        if !errors.is_empty() {
+            return Err(format!(
+                "shutdown could not stop workers: {}",
+                errors.join("; ")
+            ));
+        }
+        if !self.manager.wait_idle(Duration::from_secs(10))? {
+            return Err("shutdown timed out waiting for workers to stop".into());
+        }
+        self.manager.store_mut().save()?;
+        Ok("shutdown complete".into())
     }
 
     pub fn create_session(
@@ -87,6 +136,24 @@ impl Core {
         result
     }
 
+    pub fn write_stdin(&mut self, id: &str, input: &str) -> Result<String, String> {
+        let sender = self.manager.stdin_handle(id)?;
+        sender
+            .send(input.as_bytes().to_vec())
+            .map_err(|_| "worker input closed".to_string())?;
+        Ok("sent".into())
+    }
+
+    pub fn pause_worker(&mut self, id: &str) -> Result<String, String> {
+        let result = self.manager.pause(id);
+        self.refresh_turns()?;
+        result
+    }
+
+    pub fn retry_worker(&mut self, id: &str) -> Result<String, String> {
+        self.resume_worker(id)
+    }
+
     pub fn resume_worker(&mut self, id: &str) -> Result<String, String> {
         let turn_id = self
             .manager
@@ -144,10 +211,12 @@ impl Core {
             }
             return Ok("session has no turn; marked ready; nothing replayed".into());
         };
-        let all_terminal = data
-            .workers_for_turn(&turn.id)
-            .iter()
-            .all(|w| matches!(w.status.as_str(), "succeeded" | "failed" | "canceled"));
+        let all_terminal = data.workers_for_turn(&turn.id).iter().all(|w| {
+            matches!(
+                w.status.as_str(),
+                "succeeded" | "failed" | "canceled" | "interrupted"
+            )
+        });
         if !all_terminal {
             return Err("workers are still active; reconcile them first".into());
         }
@@ -209,9 +278,12 @@ impl Core {
                 if ws.is_empty() {
                     continue;
                 }
-                let all_terminal = ws
-                    .iter()
-                    .all(|w| matches!(w.status.as_str(), "succeeded" | "failed" | "canceled"));
+                let all_terminal = ws.iter().all(|w| {
+                    matches!(
+                        w.status.as_str(),
+                        "succeeded" | "failed" | "canceled" | "interrupted"
+                    )
+                });
                 if !all_terminal {
                     continue;
                 }

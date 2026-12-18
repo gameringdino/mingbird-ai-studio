@@ -114,6 +114,11 @@ Define versioned service contracts.
 
 Evaluate whether Tauri remains necessary when using Slint.
 
+> Reconciled 2026-12-17: the desktop shell is Slint, so Tauri is not carried
+> forward; the legacy Tauri and React/Vite front ends are reference behaviour to
+> port. See `docs/IMPLEMENTATION_PLAN.md` sections 2 and 4, and ADR-002.
+> Closing this line in the master roadmap needs the owner's sign-off.
+
 Do not retain Python as the permanent application bridge.
 
 Do not retain React/Vite as the permanent desktop interface.
