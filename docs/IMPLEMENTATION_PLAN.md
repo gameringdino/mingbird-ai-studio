@@ -56,7 +56,7 @@ models, store, security), `studio-cli` and `studio-ui` (Slint).
 | `docs/ROADMAP.md` (P0–P11, ~100 phases) | The supplied master roadmap | Stays authoritative for scope and order of the phases themselves. Section 4 flags the one line in it that contradicts the target-stack decision. |
 | MiniMax Studio Next roadmap extension, 2026-12-16 (`P0`–`P3` plus a "Native Rust migration" section) | The legacy app's own queued requirements: interrupted turns and roadmap recovery, Hermes-style project threads, coordinated local inference, release acceptance | Its **P0–P8 numbering is the legacy app's own and does not carry over**. Its content maps to P0.5, P0.7 and P0.8 (recovery), P1.1 and P1.2 (projects and threads), P3.2 (local inference), P2.1 (persistent roadmap) and P11 (acceptance). Its "Native Rust migration" section is the origin of the target-stack decision in section 2. |
 | Mingbird Phase 7 `PLATFORM_ROLES.md` (owner decision, 2026-11-20) | Linux is the primary Mingbird app for everything except Windows specialties; Windows is the game modding and reverse-engineering specialist; preserve the original OpenCode until independently tested and approved for retirement | The role split is **kept** and becomes a phase constraint: P6 (training, ROCm/HIP, Unsloth) and P7.2–P7.5 (Unity, Unreal, Blender, game workflows) are not scoped for the Windows host. The platform-host question is open item 8.1. |
-| The two disposition tables | 194 legacy modules with one disposition each | Carried into section 5 and the phase gates in section 6. |
+| The two disposition tables | 195 legacy modules with one disposition each | Carried into section 5 and the phase gates in section 6. |
 
 Nothing was dropped in the reconciliation: every requirement in the legacy
 extension appears under a phase of the master roadmap, and every module in the
@@ -80,8 +80,8 @@ hold, and the plan is built on them.
 
 ## 5. The module map by phase
 
-194 legacy modules carry exactly one disposition: **128 Port**, 25 Replace,
-21 Fixture, 12 Adapter, 8 Merge. Native status today: **135 Missing**, 26
+195 legacy modules carry exactly one disposition: **128 Port**, 25 Replace,
+21 Fixture, 12 Adapter, 9 Merge. Native status today: **136 Missing**, 26
 Partial, 2 delivered by PR #110, 30 not applicable, 1 package marker.
 
 | Roadmap phase | Modules | What the phase delivers |
@@ -108,7 +108,7 @@ Partial, 2 delivered by PR #110, 30 not applicable, 1 package marker.
 | P5.10 | 9 | Efficiency diagnostics |
 | P6.x | 5 | Training: architecture, dataset library, Unsloth, job management |
 | P7.x | 11 | Universal development workspace and the Unity, Unreal, Blender and game workflows |
-| P8.3, P8.4 | 5 | Remote protocol and Android development tools |
+| P8.3, P8.4 | 6 | Remote protocol and Android development tools |
 | P9.1, P9.3 | 7 | Functional audit and testing |
 | P10.x | 7 | Native Slint interfaces, including the Changes view and the About screen |
 
@@ -143,7 +143,11 @@ The phase gate is the same for every phase: **no module is retired before its
 parity fixture passes, and no phase is reported complete without receipts for
 both the synthetic and the live case.**
 
-## 7. Two features the legacy map does not carry
+## 7. Three features with a fixed design
+
+Sections 7.1 and 7.2 are features the legacy map does not carry at all.
+Section 7.3 is a feature the legacy app does carry: its design is settled, and
+the native mobile phase keeps it.
 
 ### 7.1 The Changes view (P10.6)
 
@@ -178,6 +182,28 @@ packaging, and it is a release blocker for the Slint license terms — not only
 a UI nicety. It also has to carry the project's own attribution (MIT or
 Apache-2.0, ADR-011).
 
+### 7.3 Phone pairing (P8.1, P8.3)
+
+The legacy app ships a scan-once phone pairing design, and the new Rust app's
+mobile phase keeps the same shape:
+
+- pairing happens **once**, with a one-time code or a QR code that carries it;
+- the connection rides **Tailscale HTTPS**, with **no certificate import** —
+  the owner's tailnet already carries the trust;
+- the pairing is **saved** and survives restarts;
+- the PC stores only a **hash of the token**, never the token itself;
+- a **Remove phone** button, so a pairing can be revoked from the PC.
+
+The live implementation is `paired_phone.py` in MiniMax Studio Next (312 lines,
+"Scan-once phone pairing over the owner's tailnet."), imported by the live
+bridge since the 1.0.60 release. It is mapped in
+[`docs/MINIMAX_BRIDGE_IMPORTS.md`](MINIMAX_BRIDGE_IMPORTS.md) as a `Merge` with
+the older `mobile_pairing` and `wireless_pairing` modules, into one native
+pairing service (P8.3) — three legacy modules, one native service.
+
+This is a behavioural reference for the mobile phase, not a verification claim:
+no legacy code was run here.
+
 ## 8. Open items for sign-off
 
 None of these blocks starting P0.2.
@@ -196,7 +222,7 @@ measurements is committed at `tools/p01_audit.py`; it takes every path as an
 argument and reads only.
 
 - `docs/MERGER_INVENTORY.md` — 113 staged modules.
-- `docs/MINIMAX_BRIDGE_IMPORTS.md` — 81 not-staged and dropped modules.
+- `docs/MINIMAX_BRIDGE_IMPORTS.md` — 82 not-staged and dropped modules.
 - `docs/LEGACY_BASELINE.md` — which contracts are confirmed, and which 39
   MiniMax contracts are stale.
 - `docs/LICENSE_SECRET_AUDIT.md` — the licensing decisions and the 553-package
